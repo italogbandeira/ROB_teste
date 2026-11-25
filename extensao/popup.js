@@ -44,6 +44,8 @@ $("arquivo").onchange = async (ev) => {
 
 chrome.storage.local.get({ capturarDownloadsSei: true }).then((c) => ($("capturar").checked = c.capturarDownloadsSei));
 $("capturar").onchange = (e) => chrome.storage.local.set({ capturarDownloadsSei: e.target.checked });
+chrome.storage.local.get({ seiModoTeste: false }).then((c) => ($("modoTeste").checked = c.seiModoTeste));
+$("modoTeste").onchange = (e) => chrome.storage.local.set({ seiModoTeste: e.target.checked });
 
 atualizar();
 setInterval(atualizar, 3000);

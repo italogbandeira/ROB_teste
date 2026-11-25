@@ -74,6 +74,21 @@
 
     const alvo = await aguardar(acharBotaoGerar);
     if (!alvo) return mostrar('A tela "Gerar PDF" não abriu. Clique no ícone de PDF e depois em "Gerar".', "erro");
+    const { seiModoTeste } = await chrome.storage.local.get({ seiModoTeste: false });
+    if (seiModoTeste) {
+      // Só confere a tela: não marca, não gera, não baixa nada.
+      const caixas = alvo.doc.querySelectorAll('table input[type="checkbox"]').length;
+      const radios = [...alvo.doc.querySelectorAll('input[type="radio"]')]
+        .map((r) => normalizar(r.closest("label")?.textContent || alvo.doc.querySelector(`label[for="${r.id}"]`)?.textContent || r.value))
+        .join(" / ");
+      mostrar(
+        `MODO TESTE (nada foi gerado): achei a tela Gerar PDF, ${caixas} caixas de documento, ` +
+          `botão "${alvo.botao.value || alvo.botao.textContent.trim()}"` +
+          (radios ? `, opções: ${radios}` : "") + ". Pode clicar em Cancelar no SEI.",
+        "ok"
+      );
+      return;
+    }
     const n = marcarTodos(alvo.doc);
     mostrar(`Gerando o PDF com ${n || "todos os"} documentos… O SEI pode demorar em processos grandes.`);
     alvo.botao.click();
