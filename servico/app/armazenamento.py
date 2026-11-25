@@ -1,0 +1,97 @@
+"""Fila e resultados em SQLite. O PDF nunca é gravado em disco: só o JSON extraído."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+RETENCAO = timedelta(days=7)
+
+
+def _agora() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class Armazenamento:
+    def __init__(self, caminho: Path):
+        caminho.parent.mkdir(parents=True, exist_ok=True)
+        self._db = sqlite3.connect(caminho, check_same_thread=False)
+        self._trava = threading.Lock()
+        with self._trava, self._db:
+            self._db.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS processos (
+                    id TEXT PRIMARY KEY,
+                    numero_sei TEXT,
+                    situacao TEXT NOT NULL,          -- na_fila | processando | pronto | erro
+                    resultado TEXT,
+                    erro TEXT,
+                    criado_em TEXT NOT NULL,
+                    atualizado_em TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_sei ON processos(numero_sei);
+                -- auditoria sem dado pessoal: só o nº SEI, o que aconteceu e quando
+                CREATE TABLE IF NOT EXISTS auditoria (
+                    quando TEXT NOT NULL,
+                    numero_sei TEXT,
+                    acao TEXT NOT NULL,
+                    detalhe TEXT
+                );
+                """
+            )
+
+    def criar(self, id_: str) -> None:
+        with self._trava, self._db:
+            self._db.execute(
+                "INSERT INTO processos (id, situacao, criado_em, atualizado_em) VALUES (?, 'na_fila', ?, ?)",
+                (id_, _agora(), _agora()),
+            )
+
+    def atualizar(self, id_: str, situacao: str, *, numero_sei: str | None = None,
+                  resultado: dict | None = None, erro: str | None = None) -> None:
+        with self._trava, self._db:
+            self._db.execute(
+                """UPDATE processos SET situacao = ?, numero_sei = COALESCE(?, numero_sei),
+                   resultado = COALESCE(?, resultado), erro = ?, atualizado_em = ? WHERE id = ?""",
+                (situacao, numero_sei, json.dumps(resultado, ensure_ascii=False) if resultado else None,
+                 erro, _agora(), id_),
+            )
+
+    def buscar(self, chave: str) -> dict | None:
+        """Busca pelo id do envio ou pelo nº SEI (o mais recente)."""
+        with self._trava:
+            linha = self._db.execute(
+                """SELECT id, numero_sei, situacao, resultado, erro, criado_em FROM processos
+                   WHERE id = ? OR numero_sei = ? ORDER BY criado_em DESC LIMIT 1""",
+                (chave, chave),
+            ).fetchone()
+        if not linha:
+            return None
+        id_, sei, situacao, resultado, erro, criado = linha
+        return {"id": id_, "numero_sei": sei, "situacao": situacao, "erro": erro, "criado_em": criado,
+                "resultado": json.loads(resultado) if resultado else None}
+
+    def listar(self) -> list[dict]:
+        with self._trava:
+            linhas = self._db.execute(
+                "SELECT id, numero_sei, situacao, criado_em FROM processos ORDER BY criado_em DESC LIMIT 200"
+            ).fetchall()
+        return [{"id": i, "numero_sei": s, "situacao": st, "criado_em": c} for i, s, st, c in linhas]
+
+    def apagar(self, chave: str) -> int:
+        with self._trava, self._db:
+            return self._db.execute("DELETE FROM processos WHERE id = ? OR numero_sei = ?", (chave, chave)).rowcount
+
+    def auditar(self, numero_sei: str | None, acao: str, detalhe: dict | None = None) -> None:
+        with self._trava, self._db:
+            self._db.execute(
+                "INSERT INTO auditoria VALUES (?, ?, ?, ?)",
+                (_agora(), numero_sei, acao, json.dumps(detalhe, ensure_ascii=False) if detalhe else None),
+            )
+
+    def expurgar(self, agora: datetime | None = None) -> int:
+        limite = ((agora or datetime.now(timezone.utc)) - RETENCAO).isoformat(timespec="seconds")
+        with self._trava, self._db:
+            return self._db.execute("DELETE FROM processos WHERE criado_em < ?", (limite,)).rowcount

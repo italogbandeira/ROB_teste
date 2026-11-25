@@ -1,0 +1,293 @@
+"""Extrai os campos do SICI dos documentos separados.
+
+Regra geral: o que tem formato fixo (CPF, número CNJ, datas, CID, CRM, chave
+da NF) sai por expressão regular e é conferido por código. O modelo local só é
+usado para o que é texto livre (nomes, requerido, itens da nota fiscal), e esses
+campos vão como "revisar" quando nenhuma regra consegue confirmá-los.
+"""
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+from typing import Any
+
+from . import validadores as v
+from .classificador import CHECKLIST, DocumentoSeparado
+from .llm import ErroModelo, ModeloJSON
+from .modelos import (
+    Campo, Documento, Farmaceutico, Origem, Produto, Resultado, Situacao,
+    Triagem, Valores,
+)
+
+RE_CPF = re.compile(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b")
+RE_CNJ = re.compile(r"\b\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}\b")
+RE_SEI = re.compile(r"\b\d{10}\.\d{6}/\d{4}-\d{2}\b")
+RE_DATA = re.compile(r"\b\d{2}/\d{2}/\d{4}\b")
+RE_CID = re.compile(r"\bCID(?:-?10)?\s*[:\-]?\s*([A-Z]\d{2}(?:\.\d)?)\b", re.I)
+RE_CRM = re.compile(r"\bCRM\s*[-/]?\s*(?:[A-Z]{2})?\s*[-/:]?\s*(?:n[ºo°.]*\s*)?(\d{3,7})\b", re.I)
+RE_CHAVE = re.compile(r"((?:\d{4}\s?){10}\d{4})")
+RE_TOTAL_NF = re.compile(r"VALOR\s+TOTAL\s+DA\s+NOTA\s*[:\n ]*\s*(?:R\$\s*)?([\d.]+,\d{2})", re.I)
+RE_EMISSAO = re.compile(r"(?:DATA\s+(?:DA\s+)?EMISS[AÃ]O)\s*[:\n ]*\s*(\d{2}/\d{2}/\d{4})", re.I)
+RE_REQUERIDO = re.compile(r"em face d[oae]s?\s+(UNI[AÃ]O|ESTADO DE PERNAMBUCO|MUNIC[IÍ]PIO DE [A-ZÀ-Ú ]+)", re.I)
+
+def _origem(doc: DocumentoSeparado, trecho: str) -> Origem:
+    for p in doc.paginas:
+        if trecho and trecho in p.texto:
+            return Origem(documento=doc.tipo, pagina=p.numero)
+    return Origem(documento=doc.tipo, pagina=doc.paginas[0].numero)
+
+
+def _campo(valor: str | None, doc: DocumentoSeparado, trecho: str | None = None,
+           ok: bool = True, motivo: str | None = None) -> Campo:
+    if not valor:
+        return Campo(motivo=motivo)
+    return Campo(
+        valor=valor,
+        situacao=Situacao.CONFERIDO if ok else Situacao.REVISAR,
+        origem=_origem(doc, trecho or valor),
+        motivo=None if ok else motivo,
+    )
+
+
+def _escolher(candidatos: list[Campo], nome: str) -> Campo:
+    """Junta o mesmo campo achado em vários documentos."""
+    achados = [c for c in candidatos if c.valor]
+    if not achados:
+        return candidatos[0] if candidatos else Campo()
+    valores = {v.digitos(c.valor) or c.valor.upper() for c in achados}
+    melhor = next((c for c in achados if c.situacao == Situacao.CONFERIDO), achados[0])
+    if len(valores) > 1:
+        lista = ", ".join(sorted({c.valor for c in achados}))
+        return melhor.model_copy(update={
+            "situacao": Situacao.REVISAR,
+            "motivo": f"{nome} diferente entre documentos: {lista}",
+        })
+    if len(achados) >= 2 and melhor.situacao == Situacao.REVISAR and melhor.motivo and "modelo" in melhor.motivo:
+        # dois documentos concordam: confirma o que veio do modelo
+        return melhor.model_copy(update={"situacao": Situacao.CONFERIDO, "motivo": None})
+    return melhor
+
+
+# ---------- esquemas para o modelo ----------
+
+ESQUEMA_PARTES = {
+    "type": "object",
+    "properties": {
+        "nome_autor": {"type": ["string", "null"]},
+        "requerido": {"type": ["string", "null"], "enum": ["UNIÃO", "ESTADO", "MUNICÍPIO", None]},
+    },
+    "required": ["nome_autor", "requerido"],
+}
+INSTRUCAO_PARTES = (
+    "Você lê documentos de processos judiciais de saúde. Responda só em JSON. "
+    "nome_autor: nome completo da pessoa autora/paciente, em maiúsculas, exatamente como escrito. "
+    "requerido: quem está no polo passivo (UNIÃO, ESTADO ou MUNICÍPIO). Use null se não estiver no texto."
+)
+
+ESQUEMA_MEDICO = {
+    "type": "object",
+    "properties": {"nome_medico": {"type": ["string", "null"]}},
+    "required": ["nome_medico"],
+}
+INSTRUCAO_MEDICO = (
+    "Responda só em JSON. nome_medico: nome completo do médico que assina o documento "
+    "(perto do carimbo com CRM), em maiúsculas. Use null se não estiver no texto."
+)
+
+ESQUEMA_NF = {
+    "type": "object",
+    "properties": {
+        "itens": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "produto": {"type": "string"},
+                    "quantidade": {"type": "number"},
+                    "unidade": {"type": "string"},
+                    "valor_unitario": {"type": "number"},
+                    "valor_total": {"type": "number"},
+                },
+                "required": ["produto", "quantidade", "unidade", "valor_unitario", "valor_total"],
+            },
+        }
+    },
+    "required": ["itens"],
+}
+INSTRUCAO_NF = (
+    "Você lê o texto de uma nota fiscal (DANFE), que pode ter erros de OCR. Responda só em JSON. "
+    "Liste cada item da tabela de produtos: nome do produto como está escrito, quantidade, unidade "
+    "(ex. CX, UN, FR), valor unitário e valor total do item, em reais, como números (1234.56). "
+    "Não invente itens. Não inclua frete, impostos ou totais da nota."
+)
+
+
+def _perguntar(modelo: ModeloJSON | None, instrucao: str, texto: str, esquema: dict[str, Any],
+               avisos: list[str]) -> dict[str, Any]:
+    if modelo is None:
+        return {}
+    try:
+        return modelo.extrair(instrucao, texto[:12000], esquema)
+    except ErroModelo as e:
+        avisos.append(f"Modelo local falhou: {e}")
+        return {}
+
+
+# ---------- extração ----------
+
+def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None) -> Resultado:
+    avisos: list[str] = []
+    if modelo is None:
+        avisos.append("Modelo local indisponível: nomes e itens da NF não foram extraídos.")
+
+    cand: dict[str, list[Campo]] = defaultdict(list)
+    produtos: list[Produto] = []
+    numero_sei: str | None = None
+
+    for doc in docs:
+        texto = doc.texto
+
+        if numero_sei is None and (m := RE_SEI.search(texto)):
+            numero_sei = m.group(0)
+            cand["numero_sei"].append(_campo(numero_sei, doc, ok=v.numero_sei_valido(numero_sei)))
+
+        if doc.tipo in {"oficio_pge", "peticao_inicial", "decisao_liminar", "decisao_judicial", "documentos_pessoais"}:
+            for m in RE_CPF.finditer(texto):
+                ok = v.cpf_valido(m.group(0))
+                cand["cpf_autor"].append(_campo(v.formatar_cpf(m.group(0)), doc, m.group(0), ok,
+                                                "CPF com dígito verificador inválido (erro de leitura?)"))
+                break
+            for m in RE_CNJ.finditer(texto):
+                ok = v.cnj_valido(m.group(0))
+                cand["numero_processo_judicial"].append(_campo(m.group(0), doc, ok=ok,
+                                                               motivo="Número CNJ com dígito inválido"))
+                break
+            if m := RE_REQUERIDO.search(texto):
+                bruto = m.group(1).upper()
+                req = "UNIÃO" if bruto.startswith("UNI") else "ESTADO" if bruto.startswith("ESTADO") else "MUNICÍPIO"
+                cand["requerido"].append(_campo(req, doc, m.group(0)))
+
+            if doc.tipo != "documentos_pessoais":
+                r = _perguntar(modelo, INSTRUCAO_PARTES, texto, ESQUEMA_PARTES, avisos)
+                if r.get("nome_autor"):
+                    nome = r["nome_autor"].strip().upper()
+                    achado = nome in texto.upper()
+                    cand["nome_autor"].append(_campo(
+                        nome, doc, ok=False,
+                        motivo="Nome lido pelo modelo" if achado else "Nome lido pelo modelo e não encontrado igual no texto",
+                    ))
+                if r.get("requerido") and not cand["requerido"]:
+                    cand["requerido"].append(_campo(r["requerido"], doc, ok=False, motivo="Requerido lido pelo modelo"))
+
+        if doc.tipo == "oficio_pge" and (m := RE_DATA.search(texto)):
+            cand["data_envio_sei_pge"].append(_campo(m.group(0), doc, ok=v.data_valida(m.group(0)),
+                                                     motivo="Data inválida ou futura"))
+
+        if doc.tipo == "sisbajud":
+            cand["tipo_constricao"].append(_campo("BLOQUEIO", doc, "SISBAJUD", ok=False,
+                                                  motivo="Sugerido porque há ordem SISBAJUD no processo"))
+
+        if doc.tipo in {"laudo", "prescricao"}:
+            if m := RE_CID.search(texto):
+                cid = m.group(1).upper()
+                cand["cid"].append(_campo(cid, doc, m.group(1), v.cid_valido(cid), "CID em formato inválido"))
+            if m := RE_CRM.search(texto):
+                numero = m.group(1)
+                r = _perguntar(modelo, INSTRUCAO_MEDICO, texto, ESQUEMA_MEDICO, avisos)
+                nome = (r.get("nome_medico") or "").strip().upper()
+                valor = f"{nome} - {numero}" if nome else numero
+                cand["crm"].append(_campo(valor, doc, numero, ok=bool(nome) and nome in texto.upper(),
+                                          motivo="Confirmar nome do médico"))
+
+        if doc.tipo == "nota_fiscal":
+            produtos.extend(_produtos_nf(doc, modelo, avisos))
+
+    triagem = Triagem(
+        cpf_autor=_escolher(cand["cpf_autor"], "CPF"),
+        nome_autor=_escolher(cand["nome_autor"], "Nome"),
+        numero_sei=_escolher(cand["numero_sei"], "Nº SEI"),
+        numero_processo_judicial=_escolher(cand["numero_processo_judicial"], "Nº processo judicial"),
+        requerido=_escolher(cand["requerido"], "Requerido"),
+        data_envio_sei_pge=_escolher(cand["data_envio_sei_pge"], "Data de envio"),
+        tipo_constricao=_escolher(cand["tipo_constricao"], "Tipo de constrição"),
+        checklist=_checklist(docs),
+    )
+    farm = Farmaceutico(cid=_escolher(cand["cid"], "CID"), crm=_escolher(cand["crm"], "CRM"), produtos=produtos)
+
+    return Resultado(
+        numero_sei=numero_sei,
+        documentos=[Documento(tipo=d.tipo, paginas=[p.numero for p in d.paginas], ocr=d.ocr) for d in docs],
+        triagem=triagem,
+        farmaceutico=farm,
+        valores=_consolidar(produtos),
+        avisos=avisos,
+    )
+
+
+def _produtos_nf(doc: DocumentoSeparado, modelo: ModeloJSON | None, avisos: list[str]) -> list[Produto]:
+    texto = doc.texto
+    m_data = RE_EMISSAO.search(texto)
+    data = m_data.group(1) if m_data else None
+    m_total = RE_TOTAL_NF.search(texto)
+    total_nf = v.ler_valor(m_total.group(1)) if m_total else None
+    m_chave = RE_CHAVE.search(texto)
+    if m_chave and not v.chave_nfe_valida(m_chave.group(1)):
+        avisos.append(f"Chave de acesso da NF (pág. {doc.paginas[0].numero}) com dígito inválido: conferir leitura")
+
+    itens = _perguntar(modelo, INSTRUCAO_NF, texto, ESQUEMA_NF, avisos).get("itens", [])
+    soma = round(sum(float(i.get("valor_total") or 0) for i in itens), 2)
+    bate_total = total_nf is not None and abs(soma - total_nf) < 0.01
+    if itens and total_nf is not None and not bate_total:
+        avisos.append(f"Soma dos itens da NF (R$ {soma:.2f}) diferente do total da nota (R$ {total_nf:.2f})")
+
+    produtos = []
+    for item in itens:
+        qtd, unit, tot = (float(item.get(k) or 0) for k in ("quantidade", "valor_unitario", "valor_total"))
+        conta_ok = abs(qtd * unit - tot) < 0.05
+        ok = conta_ok and bate_total
+        motivo = None if ok else ("Quantidade × valor unitário não bate" if not conta_ok
+                                  else "Itens não somam o total da nota")
+        qtd_txt = str(int(qtd)) if qtd.is_integer() else str(qtd)
+        produtos.append(Produto(
+            produto=_campo(item.get("produto", "").upper(), doc, ok=False, motivo="Conferir nome do produto na lista do SICI"),
+            objeto_ressarcimento=Campo(motivo="Escolher no SICI"),
+            quantidade=_campo(qtd_txt, doc, ok=ok, motivo=motivo),
+            unidade=_campo(item.get("unidade", "").upper(), doc, ok=ok, motivo=motivo),
+            valor=_campo(v.formatar_valor(tot), doc, ok=ok, motivo=motivo),
+            data_custeio=_campo(data, doc, ok=bool(data and v.data_valida(data)), motivo="Data de emissão inválida"),
+        ))
+    return produtos
+
+
+def _checklist(docs: list[DocumentoSeparado]) -> dict[str, Campo]:
+    itens: dict[str, Campo] = {}
+    for tipo, rotulo in CHECKLIST.items():
+        doc = next((d for d in docs if d.tipo == tipo), None)
+        itens[rotulo] = (
+            Campo(valor="sim", situacao=Situacao.REVISAR,
+                  origem=Origem(documento=tipo, pagina=doc.paginas[0].numero),
+                  motivo="Documento encontrado: confirmar se está completo")
+            if doc else Campo(valor="não", situacao=Situacao.VAZIO, motivo="Não encontrado no processo")
+        )
+    return itens
+
+
+def _consolidar(produtos: list[Produto]) -> Valores:
+    """Totais calculados por código, nunca pelo modelo."""
+    por_ano: dict[str, float] = defaultdict(float)
+    for p in produtos:
+        valor = v.ler_valor(p.valor.valor)
+        data = v.ler_data(p.data_custeio.valor or "")
+        if valor is None or data is None:
+            continue
+        por_ano[str(data.year)] += valor
+    soma = round(sum(por_ano.values()), 2)
+    todos_ok = bool(produtos) and all(p.valor.situacao == Situacao.CONFERIDO for p in produtos)
+    return Valores(
+        consolidado_por_ano={ano: v.formatar_valor(t) for ano, t in sorted(por_ano.items())},
+        soma_valor_despendido=Campo(
+            valor=v.formatar_valor(soma) if produtos else None,
+            situacao=(Situacao.CONFERIDO if todos_ok else Situacao.REVISAR) if produtos else Situacao.VAZIO,
+            motivo=None if todos_ok else "Depende de itens que precisam de revisão",
+        ),
+    )

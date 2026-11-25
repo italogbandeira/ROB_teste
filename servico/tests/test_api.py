@@ -1,0 +1,59 @@
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.armazenamento import Armazenamento
+from app.llm import Ollama
+from app.main import criar_app
+
+EXT = {"origin": "chrome-extension://abcdefghijklmnop"}
+
+
+@pytest.fixture
+def cliente(tmp_path, modelo):
+    app = criar_app(Armazenamento(tmp_path / "t.db"), modelo=modelo)
+    return TestClient(app), app
+
+
+def esperar(c, id_):
+    for _ in range(100):
+        r = c.get(f"/processos/{id_}", headers=EXT).json()
+        if r["situacao"] in {"pronto", "erro"}:
+            return r
+        time.sleep(0.05)
+    raise AssertionError("não terminou")
+
+
+def test_bloqueia_sites(cliente):
+    c, _ = cliente
+    assert c.get("/saude", headers={"origin": "https://site-qualquer.com"}).status_code == 403
+    assert c.get("/saude", headers=EXT).status_code == 200
+
+
+def test_rejeita_nao_pdf(cliente):
+    c, _ = cliente
+    r = c.post("/processos", headers=EXT, files={"arquivo": ("x.pdf", b"nao sou pdf", "application/pdf")})
+    assert r.status_code == 415
+
+
+def test_fluxo_completo(cliente, pdf_digital, caso):
+    c, app = cliente
+    r = c.post("/processos", headers=EXT, files={"arquivo": ("p.pdf", pdf_digital, "application/pdf")})
+    assert r.status_code == 202
+    item = esperar(c, r.json()["id"])
+    assert item["situacao"] == "pronto"
+    # a extensão do SICI busca pelo nº SEI
+    pelo_sei = c.get(f"/processos/{caso.numero_sei}", headers=EXT).json()
+    assert pelo_sei["resultado"]["triagem"]["cpf_autor"]["valor"] == caso.cpf_autor
+    # depois de salvo no SICI, o resultado é apagado e fica só a auditoria
+    assert c.post(f"/processos/{caso.numero_sei}/validado", headers=EXT, json={"corrigidos": 1}).status_code == 200
+    assert c.get(f"/processos/{caso.numero_sei}", headers=EXT).status_code == 404
+    acoes = [a for (a,) in app.state.store._db.execute("SELECT acao FROM auditoria")]
+    assert acoes == ["extraido", "validado"]
+
+
+def test_ollama_so_local():
+    with pytest.raises(ValueError):
+        Ollama(url="http://10.0.0.5:11434")
+    Ollama(url="http://127.0.0.1:11434")
