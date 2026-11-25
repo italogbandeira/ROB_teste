@@ -1,6 +1,8 @@
 """Lê o PDF gerado pelo SEI: texto direto nas páginas digitais, OCR nas escaneadas."""
 from __future__ import annotations
 
+import io
+import re
 from dataclasses import dataclass
 
 import pymupdf as fitz
@@ -16,15 +18,57 @@ class Pagina:
     ocr: bool
 
 
-def _ocr(pagina: "fitz.Page") -> str:
-    import io
+_PALAVRA = re.compile(r"^[A-Za-zÀ-ÿ]{3,}$")
+_VOGAL = re.compile(r"[aeiouáéíóúâêôãõAEIOUÁÉÍÓÚÂÊÔÃÕ]")
+QUALIDADE_MINIMA = 0.45
 
+
+def qualidade(texto: str) -> float:
+    """Fração dos pedaços que parecem palavras de verdade. Texto de OCR de página torta dá perto de 0."""
+    pedacos = texto.split()
+    if not pedacos:
+        return 0.0
+    boas = sum(1 for p in pedacos if _PALAVRA.match(p.strip(".,:;()")) and _VOGAL.search(p))
+    return boas / len(pedacos)
+
+
+def _ocr_imagem(imagem) -> str:
+    import pytesseract
+
+    return pytesseract.image_to_string(imagem, lang="por", config="--psm 6")
+
+
+def _ocr(pagina: "fitz.Page") -> str:
     import pytesseract
     from PIL import Image
 
     pix = pagina.get_pixmap(dpi=DPI_OCR)
     imagem = Image.open(io.BytesIO(pix.tobytes("png")))
-    return pytesseract.image_to_string(imagem, lang="por", config="--psm 6")
+    texto = _ocr_imagem(imagem)
+    if qualidade(texto) >= QUALIDADE_MINIMA:
+        return texto
+
+    # Página deitada ou de cabeça para baixo (foto de celular): tenta endireitar.
+    angulos: list[int] = []
+    try:
+        osd = pytesseract.image_to_osd(imagem, config="--psm 0")
+        if m := re.search(r"Rotate: (\d+)", osd):
+            angulos.append(int(m.group(1)))
+    except pytesseract.TesseractError:
+        pass  # pouca letra para o detector: testa os ângulos um a um
+    angulos += [a for a in (90, 180, 270) if a not in angulos]
+
+    melhor, nota = texto, qualidade(texto)
+    for angulo in angulos:
+        if angulo == 0:
+            continue
+        tentativa = _ocr_imagem(imagem.rotate(-angulo, expand=True))
+        q = qualidade(tentativa)
+        if q > nota:
+            melhor, nota = tentativa, q
+        if nota >= QUALIDADE_MINIMA:
+            break
+    return melhor
 
 
 def ler_paginas(pdf: bytes) -> list[Pagina]:

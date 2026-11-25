@@ -30,7 +30,8 @@ CHECKLIST = {
 
 # Ordem importa: o primeiro padrão que casar vence.
 PADROES: list[tuple[str, list[str]]] = [
-    ("nota_fiscal", [r"\bdanfe\b", r"nota fiscal eletr", r"chave de acesso"]),
+    ("nota_fiscal", [r"\bdanfe\b", r"nota fiscal eletr", r"chave de acesso", r"cupom fiscal", r"\bnfc-?e\b",
+                     r"nota fiscal de consumidor", r"\bsat\b.{0,20}cupom|cupom.{0,20}\bsat\b"]),
     ("sisbajud", [r"\bsisbajud\b", r"bloqueio de valores"]),
     ("peticao_inicial", [r"peti[cç][aã]o inicial", r"excelent[ií]ssimo"]),
     ("decisao_liminar", [r"decis[aã]o liminar", r"defiro a liminar"]),

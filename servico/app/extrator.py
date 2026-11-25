@@ -26,7 +26,9 @@ RE_DATA = re.compile(r"\b\d{2}/\d{2}/\d{4}\b")
 RE_CID = re.compile(r"\bCID(?:-?10)?\s*[:\-]?\s*([A-Z]\d{2}(?:\.\d)?)\b", re.I)
 RE_CRM = re.compile(r"\bCRM\s*[-/]?\s*(?:[A-Z]{2})?\s*[-/:]?\s*(?:n[ºo°.]*\s*)?(\d{3,7})\b", re.I)
 RE_CHAVE = re.compile(r"((?:\d{4}\s?){10}\d{4})")
-RE_TOTAL_NF = re.compile(r"VALOR\s+TOTAL\s+DA\s+NOTA\s*[:\n ]*\s*(?:R\$\s*)?([\d.]+,\d{2})", re.I)
+RE_TOTAL_NF = re.compile(r"VALOR\s+TOTAL\s+DA\s+NOTA\s*[:\n ]*\s*(?:R\$\s*)?(\d[\d. ]*,\s?\d{2})", re.I)
+RE_TOTAL_CUPOM = re.compile(r"^\s*(?:VALOR\s+)?TOTAL\s*(?:R\$)?\s*(\d[\d. ]*,\s?\d{2})\s*$", re.I | re.M)
+RE_DATA_HORA = re.compile(r"\b(\d{2}/\d{2}/\d{4})\s+\d{2}:\d{2}(?::\d{2})?\b")
 RE_EMISSAO = re.compile(r"(?:DATA\s+(?:DA\s+)?EMISS[AÃ]O)\s*[:\n ]*\s*(\d{2}/\d{2}/\d{4})", re.I)
 RE_REQUERIDO = re.compile(r"em face d[oae]s?\s+(UNI[AÃ]O|ESTADO DE PERNAMBUCO|MUNIC[IÍ]PIO DE [A-ZÀ-Ú ]+)", re.I)
 
@@ -114,10 +116,10 @@ ESQUEMA_NF = {
                 "type": "object",
                 "properties": {
                     "produto": {"type": "string"},
-                    "quantidade": {"type": "number"},
-                    "unidade": {"type": "string"},
-                    "valor_unitario": {"type": "number"},
-                    "valor_total": {"type": "number"},
+                    "quantidade": {"type": ["number", "null"]},
+                    "unidade": {"type": ["string", "null"]},
+                    "valor_unitario": {"type": ["number", "null"]},
+                    "valor_total": {"type": ["number", "null"]},
                 },
                 "required": ["produto", "quantidade", "unidade", "valor_unitario", "valor_total"],
             },
@@ -126,9 +128,12 @@ ESQUEMA_NF = {
     "required": ["itens"],
 }
 INSTRUCAO_NF = (
-    "Você lê o texto de uma nota fiscal (DANFE), que pode ter erros de OCR. Responda só em JSON. "
+    "Você lê o texto de uma nota fiscal (DANFE) ou cupom fiscal de farmácia, que pode ter erros de OCR. "
+    "Responda só em JSON. "
     "Liste cada item da tabela de produtos: nome do produto como está escrito, quantidade, unidade "
     "(ex. CX, UN, FR), valor unitário e valor total do item, em reais, como números (1234.56). "
+    "COPIE os números exatamente como estão escritos no texto. NUNCA calcule, estime ou corrija um "
+    "valor a partir de outro. Se um valor estiver ilegível ou não aparecer, use null. "
     "Não invente itens. Não inclua frete, impostos ou totais da nota."
 )
 
@@ -271,9 +276,10 @@ def _medico(docs_medico: list[tuple[DocumentoSeparado, str]], modelo: ModeloJSON
 
 def _produtos_nf(doc: DocumentoSeparado, modelo: ModeloJSON | None, avisos: list[str]) -> list[Produto]:
     texto = doc.texto
-    m_data = RE_EMISSAO.search(texto)
-    data = m_data.group(1) if m_data else None
-    m_total = RE_TOTAL_NF.search(texto)
+    # DANFE tem "DATA DA EMISSÃO"; cupom fiscal só tem a data solta (ex. "20/04/2018 14:32:07")
+    m_data = RE_EMISSAO.search(texto) or RE_DATA_HORA.search(texto) or RE_DATA.search(texto)
+    data = m_data.group(1) if m_data and m_data.groups() else (m_data.group(0) if m_data else None)
+    m_total = RE_TOTAL_NF.search(texto) or RE_TOTAL_CUPOM.search(texto)
     total_nf = v.ler_valor(m_total.group(1)) if m_total else None
     m_chave = RE_CHAVE.search(texto)
     if m_chave and not v.chave_nfe_valida(m_chave.group(1)):
@@ -288,17 +294,30 @@ def _produtos_nf(doc: DocumentoSeparado, modelo: ModeloJSON | None, avisos: list
     produtos = []
     for item in itens:
         qtd, unit, tot = (float(item.get(k) or 0) for k in ("quantidade", "valor_unitario", "valor_total"))
+        calculada = False
+        if item.get("quantidade") is None and unit > 0 and tot > 0 and abs(tot / unit - round(tot / unit)) < 0.001:
+            qtd, calculada = float(round(tot / unit)), True  # ilegível: deduz do total ÷ unitário
         conta_ok = abs(qtd * unit - tot) < 0.05
-        ok = conta_ok and bate_total
-        motivo = None if ok else ("Quantidade × valor unitário não bate" if not conta_ok
-                                  else "Itens não somam o total da nota")
-        qtd_txt = str(int(qtd)) if qtd.is_integer() else str(qtd)
+        ok = conta_ok and bate_total and not calculada
+        if calculada:
+            motivo = "Quantidade ilegível no documento: calculada por valor total ÷ unitário"
+        elif conta_ok:
+            motivo = None if ok else "Itens não somam o total da nota"
+        else:
+            motivo = "Quantidade × valor unitário não bate"
+            if unit > 0 and abs(tot / unit - round(tot / unit)) < 0.001:
+                # sugere, mas não corrige sozinho: o servidor decide
+                motivo += f" (lido {qtd:g}, mas valor total ÷ unitário = {round(tot / unit)})"
+        if item.get("quantidade") is None and not calculada:
+            qtd_txt = None  # fica em branco para o servidor preencher
+        else:
+            qtd_txt = str(int(qtd)) if qtd.is_integer() else str(qtd)
         produtos.append(Produto(
-            produto=_campo(item.get("produto", "").upper(), doc, ok=False, motivo="Conferir nome do produto na lista do SICI"),
+            produto=_campo((item.get("produto") or "").upper(), doc, ok=False, motivo="Conferir nome do produto na lista do SICI"),
             objeto_ressarcimento=Campo(motivo="Escolher no SICI"),
-            quantidade=_campo(qtd_txt, doc, ok=ok, motivo=motivo),
-            unidade=_campo(item.get("unidade", "").upper(), doc, ok=ok, motivo=motivo),
-            valor=_campo(v.formatar_valor(tot), doc, ok=ok, motivo=motivo),
+            quantidade=_campo(qtd_txt, doc, ok=ok, motivo=motivo or "Quantidade ilegível"),
+            unidade=_campo((item.get("unidade") or "").upper(), doc, ok=ok, motivo=motivo),
+            valor=_campo(v.formatar_valor(tot) if tot else None, doc, ok=ok, motivo=motivo or "Valor ilegível"),
             data_custeio=_campo(data, doc, ok=bool(data and v.data_valida(data)), motivo="Data de emissão inválida"),
         ))
     return produtos
