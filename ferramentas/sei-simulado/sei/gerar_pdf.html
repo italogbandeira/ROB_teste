@@ -2,49 +2,50 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
+  <!-- Imita a tela "Gerar Arquivo PDF do Processo" do SEI real (conferida por print em 25/11/2026). -->
   <style>
-    body { font: 13px system-ui, sans-serif; margin: 12px; }
-    table { border-collapse: collapse; width: 100%; margin: 8px 0; }
-    th, td { border-bottom: 1px solid #e4e7eb; padding: 4px 6px; text-align: left; }
-    th { background: #f0f4f8; }
+    body { font: 13px system-ui, sans-serif; margin: 16px 24px; }
+    h3 { font-size: 20px; margin: 0 0 12px; }
+    .botoes { text-align: right; }
+    .botoes button { font: inherit; padding: 4px 10px; }
+    .opcoes label { display: block; margin: 6px 0; }
+    #selDocumentos { width: 70%; height: 300px; margin-top: 6px; }
     #status { color: #27ab83; margin-left: 8px; }
   </style>
 </head>
 <body>
   <h3>Gerar Arquivo PDF do Processo</h3>
   <form id="frmProcedimentoPdf" onsubmit="return false">
-    <label><input type="radio" name="rdoTipo" value="T"> Todos os documentos disponíveis</label>
-    <label><input type="radio" name="rdoTipo" value="S" checked> Somente os documentos selecionados</label>
-    <table id="tblDocumentos">
-      <thead><tr><th><input type="checkbox" id="chkTodos" title="Selecionar todos"></th><th>Documento</th><th>Tipo</th></tr></thead>
-      <tbody></tbody>
-    </table>
-    <input type="submit" id="btnGerar" name="sbmGerar" value="Gerar">
-    <input type="button" value="Cancelar" onclick="history.back()">
-    <span id="status"></span>
+    <div class="botoes">
+      <span id="status"></span>
+      <button type="submit" id="btnGerar" name="sbmGerar" accesskey="G"><u>G</u>erar</button>
+      <button type="button" id="btnFechar" onclick="history.back()"><u>F</u>echar</button>
+    </div>
+    <div class="opcoes">
+      <input type="radio" name="rdoTipo" id="optTodos" value="T"><label for="optTodos">Todos os documentos disponíveis</label><br>
+      <input type="radio" name="rdoTipo" id="optExceto" value="E"><label for="optExceto">Todos exceto selecionados</label><br>
+      <input type="radio" name="rdoTipo" id="optSelecionados" value="S" checked><label for="optSelecionados">Apenas selecionados</label>
+    </div>
+    <select id="selDocumentos" multiple></select>
   </form>
   <script>
-    const nomes = window.parent.frames.ifrArvore
-      ? [...window.parent.frames.ifrArvore.document.querySelectorAll("#docs li")].map((li) => li.textContent.replace("📄 ", ""))
-      : ["Documento 1", "Documento 2"];
-    document.querySelector("#tblDocumentos tbody").innerHTML = nomes
-      .map((n) => `<tr><td><input type="checkbox" name="chkDocumento"></td><td>${n}</td><td>${/Despacho|Certid|E-mail/.test(n) ? "Interno" : "Externo"}</td></tr>`)
-      .join("");
-    document.getElementById("chkTodos").onclick = (e) =>
-      document.querySelectorAll("input[name=chkDocumento]").forEach((c) => (c.checked = e.target.checked));
     document.getElementById("btnGerar").onclick = async () => {
-      const marcados = document.querySelectorAll("input[name=chkDocumento]:checked").length;
-      const todos = document.querySelector("input[name=rdoTipo][value=T]").checked;
-      if (!marcados && !todos) { document.getElementById("status").textContent = "Selecione ao menos um documento."; return; }
+      const tipo = document.querySelector("input[name=rdoTipo]:checked").value;
+      const selecionados = document.getElementById("selDocumentos").selectedOptions.length;
+      if (tipo === "S" && !selecionados) {
+        document.getElementById("status").textContent = "Nenhum documento selecionado.";
+        return;
+      }
       document.getElementById("status").textContent = "Gerando PDF…";
       await new Promise((ok) => setTimeout(ok, 1500)); // o SEI demora para montar o arquivo
-      // como o SEI: o arquivo gerado é baixado (Content-Disposition: attachment)
+      // como o SEI: o arquivo gerado é baixado
       const a = document.createElement("a");
       a.href = "SEI_3503055453.953893_2025-74.pdf";
       a.download = "SEI_3503055453.953893_2025-74.pdf";
       document.body.append(a);
       a.click();
-      document.getElementById("status").textContent = `PDF gerado com ${todos ? "todos os" : marcados} documentos.`;
+      document.getElementById("status").textContent =
+        tipo === "T" ? "PDF gerado com todos os documentos." : `PDF gerado (opção ${tipo}).`;
     };
   </script>
 </body>

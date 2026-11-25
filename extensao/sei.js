@@ -52,12 +52,25 @@
     return null;
   }
 
+  const rotuloDe = (doc, r) =>
+    normalizar(r.closest("label")?.textContent || (r.id && doc.querySelector(`label[for="${r.id}"]`)?.textContent) || "");
+
+  // SEI real: opções "Todos os documentos disponíveis" / "Todos exceto selecionados" / "Apenas selecionados"
+  function opcaoTodos(doc) {
+    const radios = [...doc.querySelectorAll('input[type="radio"]')];
+    return (
+      radios.find((r) => rotuloDe(doc, r).startsWith("todos os documentos")) ||
+      radios.find((r) => rotuloDe(doc, r).includes("todos") && !rotuloDe(doc, r).includes("exceto"))
+    );
+  }
+
   function marcarTodos(doc) {
-    // opção "todos os documentos", se existir
-    for (const r of doc.querySelectorAll('input[type="radio"]')) {
-      const rotulo = normalizar(r.closest("label")?.textContent || doc.querySelector(`label[for="${r.id}"]`)?.textContent);
-      if (rotulo.includes("todos")) r.click();
+    const todos = opcaoTodos(doc);
+    if (todos) {
+      todos.click();
+      return todos.checked ? "todos" : 0;
     }
+    // sem a opção "todos": marca as caixas de cada documento
     let n = 0;
     for (const c of doc.querySelectorAll('table input[type="checkbox"]')) {
       if (!c.disabled && !c.checked) c.click();
@@ -78,19 +91,18 @@
     if (seiModoTeste) {
       // Só confere a tela: não marca, não gera, não baixa nada.
       const caixas = alvo.doc.querySelectorAll('table input[type="checkbox"]').length;
-      const radios = [...alvo.doc.querySelectorAll('input[type="radio"]')]
-        .map((r) => normalizar(r.closest("label")?.textContent || alvo.doc.querySelector(`label[for="${r.id}"]`)?.textContent || r.value))
-        .join(" / ");
+      const todos = opcaoTodos(alvo.doc);
       mostrar(
-        `MODO TESTE (nada foi gerado): achei a tela Gerar PDF, ${caixas} caixas de documento, ` +
-          `botão "${alvo.botao.value || alvo.botao.textContent.trim()}"` +
-          (radios ? `, opções: ${radios}` : "") + ". Pode clicar em Cancelar no SEI.",
-        "ok"
+        `MODO TESTE (nada foi gerado): achei a tela Gerar PDF e o botão "${(alvo.botao.value || alvo.botao.textContent).trim()}". ` +
+          (todos ? `Vou usar a opção "${rotuloDe(alvo.doc, todos)}".` : `Sem opção "todos": marcaria ${caixas} caixas.`) +
+          " Pode clicar em Fechar no SEI.",
+        todos || caixas ? "ok" : "erro"
       );
       return;
     }
     const n = marcarTodos(alvo.doc);
-    mostrar(`Gerando o PDF com ${n || "todos os"} documentos… O SEI pode demorar em processos grandes.`);
+    if (!n) return mostrar('Não consegui escolher os documentos. Marque "Todos os documentos disponíveis" e clique em Gerar.', "erro");
+    mostrar(`Gerando o PDF com ${n === "todos" ? "todos os" : n} documentos… O SEI pode demorar em processos grandes.`);
     alvo.botao.click();
     mostrar("PDF solicitado. Quando o download terminar, a extensão envia ao agente (veja a fila no ícone).", "ok");
   }

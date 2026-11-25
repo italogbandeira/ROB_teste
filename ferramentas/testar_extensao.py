@@ -61,6 +61,8 @@ def main() -> int:
             "['ok','erro'].includes(document.querySelector('#agente-barra .agente-msg').dataset.tipo)", timeout=30000
         )
         print("Extensão:", pg.inner_text("#agente-barra .agente-msg"))
+        pg.wait_for_timeout(2500)
+        print("SEI:", pg.frame(name="ifrVisualizacao").inner_text("#status"))
         novo = None
         for _ in range(60):
             novos = [x for x in get("/processos") if x["id"] not in antes]
