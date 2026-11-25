@@ -63,6 +63,32 @@ Configuração por variável de ambiente (opcional):
 | `AGENTE_TOKEN` | vazio | Token que a extensão envia em `X-Agente-Token` |
 | `AGENTE_DADOS` | `~/.agente-sei-sici` | Onde fica o banco SQLite |
 
+## Extensão (Chrome/Edge)
+
+1. Abra `chrome://extensions`, ligue o **Modo do desenvolvedor**, clique em **Carregar sem compactação**
+   e escolha a pasta `extensao`.
+2. Com o serviço ligado (`python -m app`), clique no ícone da extensão: ele mostra se o serviço e o
+   modelo estão prontos e a fila de processos.
+3. **Enviar o processo:** baixe o PDF pelo botão "Gerar Arquivo PDF do Processo" do SEI (a extensão
+   envia sozinha) ou use **Enviar PDF do processo…** no ícone.
+4. **Preencher:** abra o ressarcimento no SICI e clique em **Preencher com o agente** (barra no canto
+   inferior esquerdo). Verde = conferido, amarelo = revisar, vermelho = não encaixou na lista.
+   Passe o mouse sobre um campo para ver a origem. A extensão nunca salva: você confere e salva.
+
+Os campos são achados pelo **texto do rótulo** na tela. Se o SICI mudar algum rótulo ou opção,
+ajuste só `extensao/mapa-sici.js`.
+
+### Testar sem acesso ao SICI
+
+Existe uma página **simulada** do SICI com dados fictícios em `ferramentas/sici-simulado/`:
+
+```
+python -m http.server 8080 --bind 127.0.0.1 --directory ferramentas
+```
+
+Envie `ficticios/saida/processo_digital.pdf` (gerado por `python ficticios/gerar.py`) pelo ícone da
+extensão, espere ficar "pronto" e abra <http://127.0.0.1:8080/sici-simulado/>.
+
 ## API local
 
 | Método | Caminho | O que faz |

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font: 13px system-ui, sans-serif; width: 340px; margin: 12px; color: #1f2933; }
+    h1 { font-size: 15px; margin: 0 0 8px; }
+    .status { padding: 6px 8px; border-radius: 6px; background: #eef2f7; margin-bottom: 10px; }
+    .ok { background: #e3f6e8; } .erro { background: #fde8e8; }
+    button { font: inherit; padding: 6px 10px; cursor: pointer; }
+    ul { list-style: none; padding: 0; margin: 6px 0; max-height: 180px; overflow: auto; }
+    li { padding: 4px 0; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; gap: 8px; }
+    .sit { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #eee; }
+    .sit.pronto { background: #e3f6e8; } .sit.erro { background: #fde8e8; } .sit.processando { background: #fff4d6; }
+    label { display: block; margin-top: 10px; }
+    small { color: #616e7c; }
+  </style>
+</head>
+<body>
+  <h1>Agente SEI → SICI</h1>
+  <div id="status" class="status">Verificando serviço local…</div>
+
+  <button id="enviar">Enviar PDF do processo…</button>
+  <input id="arquivo" type="file" accept="application/pdf" hidden>
+  <div><small>Ou baixe o PDF pelo botão "Gerar Arquivo PDF do Processo" do SEI: ele é enviado sozinho.</small></div>
+
+  <h2 style="font-size:13px;margin:12px 0 0">Fila</h2>
+  <ul id="fila"><li><small>Vazia</small></li></ul>
+
+  <label><input id="capturar" type="checkbox"> Enviar automaticamente PDFs baixados do SEI</label>
+  <script src="popup.js"></script>
+</body>
+</html>

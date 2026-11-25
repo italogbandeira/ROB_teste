@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Agente SEI → SICI",
+  "version": "0.1.0",
+  "description": "Envia o PDF do processo do SEI ao serviço local e preenche o SICI como rascunho. Nada sai da máquina.",
+  "permissions": ["storage", "downloads"],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://127.0.0.1:8765/*",
+    "https://sici.saude.pe.gov.br/*",
+    "https://*/sei/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Agente SEI → SICI" },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://sici.saude.pe.gov.br/ressarcimentos/*",
+        "http://127.0.0.1/sici-simulado/*",
+        "http://127.0.0.1:8080/sici-simulado/*"
+      ],
+      "js": ["mapa-sici.js", "sici.js"],
+      "css": ["sici.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

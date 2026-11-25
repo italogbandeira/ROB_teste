@@ -1,0 +1,17 @@
+#agente-barra {
+  position: fixed; left: 16px; bottom: 16px; z-index: 2147483647;
+  display: flex; align-items: center; gap: 10px; max-width: min(720px, calc(100vw - 32px));
+  padding: 8px 12px; border-radius: 10px; background: #102a43; color: #fff;
+  font: 13px system-ui, sans-serif; box-shadow: 0 4px 16px rgba(0,0,0,.25);
+}
+#agente-barra button {
+  flex: none; font: inherit; font-weight: 600; padding: 6px 12px; border: 0; border-radius: 6px;
+  background: #3ebd93; color: #062b1f; cursor: pointer;
+}
+#agente-barra .agente-msg[data-tipo="erro"] { color: #ffb4b4; }
+#agente-barra .agente-msg[data-tipo="ok"] { color: #c6f7e2; }
+
+.agente-conferido { outline: 2px solid #27ab83 !important; background-color: #effcf6 !important; }
+.agente-revisar   { outline: 2px solid #f0b429 !important; background-color: #fffbea !important; }
+.agente-falhou    { outline: 2px solid #e12d39 !important; background-color: #ffe3e3 !important; }
+input[type=checkbox].agente-conferido, input[type=checkbox].agente-revisar { outline-offset: 2px; }

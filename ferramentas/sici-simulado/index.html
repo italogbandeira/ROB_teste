@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SICI simulado</title>
+  <!-- Página FALSA, só para testar a extensão sem acesso ao SICI. Campos copiados das fotos. Dados fictícios. -->
+  <style>
+    :root { --azul: #12355b; --linha: #d9e2ec; --texto: #243b53; --fundo: #f5f7fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 14px system-ui, sans-serif; color: var(--texto); background: var(--fundo); }
+    header { background: var(--azul); color: #fff; padding: 12px 24px; display: flex; justify-content: space-between; }
+    header small { opacity: .8; }
+    main { max-width: 1100px; margin: 0 auto; padding: 16px 24px 120px; }
+    .aviso { background: #fff4d6; border: 1px solid #f0b429; padding: 8px 12px; border-radius: 6px; margin-bottom: 16px; }
+    section { background: #fff; border: 1px solid var(--linha); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    h2 { font-size: 16px; margin: 0 0 12px; padding-bottom: 6px; border-bottom: 2px solid #e12d39; display: inline-block; }
+    .grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 16px; }
+    .campo { display: flex; flex-direction: column; gap: 4px; }
+    .campo > label { font-size: 12px; color: #627d98; }
+    input, select, textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--linha); border-radius: 4px; background: #fff; width: 100%; }
+    textarea { min-height: 60px; }
+    .checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px; margin-top: 8px; }
+    .checks label { display: flex; gap: 6px; align-items: center; }
+    .checks input { width: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th { background: var(--azul); color: #fff; text-align: left; font-weight: 500; padding: 8px; font-size: 13px; }
+    td { padding: 6px 4px; vertical-align: top; }
+    td input[type=checkbox] { width: auto; }
+    .botoes { display: flex; justify-content: space-between; margin-top: 12px; }
+    button { font: inherit; padding: 6px 14px; border-radius: 4px; border: 1px solid var(--azul); background: #fff; color: var(--azul); cursor: pointer; }
+    button.primario { background: var(--azul); color: #fff; }
+    #salvo { color: #27ab83; margin-left: 8px; }
+  </style>
+</head>
+<body>
+  <header><strong>SICI (simulado)</strong><small>Ressarcimentos • ambiente de teste</small></header>
+  <main>
+    <div class="aviso">Página de teste com dados fictícios. Não é o SICI.</div>
+
+    <section>
+      <h2>Dados do Processo</h2>
+      <div class="grade">
+        <div class="campo"><label for="cpf">CPF do Autor</label><input id="cpf"></div>
+        <div class="campo"><label for="nome">Nome do Autor</label><input id="nome"></div>
+        <div class="campo"><label for="sei">Nº SEI</label><input id="sei" value="3503055453.953893/2025-74"></div>
+        <div class="campo"><label for="judicial">Nº Processo Judicial</label><input id="judicial"></div>
+        <div class="campo"><label for="requerido">Requerido</label>
+          <select id="requerido"><option value="">Selecione</option><option>UNIÃO</option><option>ESTADO</option><option>MUNICÍPIO</option></select></div>
+        <div class="campo"><label for="envio">Data de Envio do SEI (PGE)</label><input id="envio" placeholder="dd/mm/aaaa"></div>
+        <div class="campo"><label for="status">Status</label><input id="status" value="Devolvido PGE"></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Análise do Assessor</h2>
+      <div class="grade">
+        <div class="campo"><label for="assessor">Assessor(a) Responsável</label><select id="assessor"><option value="">Selecione</option><option>SERVIDOR(A) DE TESTE</option></select></div>
+        <div class="campo"><label for="constricao">Tipo de Constrição</label>
+          <select id="constricao"><option value="">Selecione</option><option>BLOQUEIO</option><option>SEQUESTRO</option><option>DEPÓSITO JUDICIAL</option></select></div>
+        <div class="campo"><label for="caju">Data de Cadastro no CAJU</label><input id="caju" type="date"></div>
+        <div class="campo"><label><input type="checkbox" id="semobjeto" style="width:auto"> Sem Objeto</label></div>
+      </div>
+      <p style="margin:16px 0 0"><strong>Checklist Documental Obrigatório</strong></p>
+      <div class="checks">
+        <label><input type="checkbox"> Ofício PGE</label>
+        <label><input type="checkbox"> Laudo Médico</label>
+        <label><input type="checkbox"> SISBAJUD</label>
+        <label><input type="checkbox"> Petição Inicial</label>
+        <label><input type="checkbox"> Prescrição Médica</label>
+        <label><input type="checkbox"> Decisões Judiciais</label>
+        <label><input type="checkbox"> Documentos Pessoais</label>
+        <label><input type="checkbox"> Decisão Liminar</label>
+        <label><input type="checkbox"> Nota Fiscal</label>
+        <label><input type="checkbox"> Orçamento</label>
+        <label><input type="checkbox"> Comprovante de Gastos</label>
+        <label><input type="checkbox"> Comprovante de Entrega</label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Análise Farmacêutica</h2>
+      <div class="grade">
+        <div class="campo"><label for="farm">Farmacêutico(a) Responsável</label><select id="farm"><option value="">Selecione</option><option>FARMACÊUTICO(A) DE TESTE</option></select></div>
+        <div class="campo"><label for="cid">CID</label>
+          <select id="cid"><option value="">Selecione</option><option>C50, Neoplasia Maligna da Mama</option><option>C71, Neoplasia Maligna do Encéfalo</option><option>E10, Diabetes Mellitus Insulino-Dependente</option></select></div>
+        <div class="campo"><label for="crm">CRM</label>
+          <select id="crm"><option value="">Selecione</option><option>CICLANO TESTE DA COSTA - 11111</option><option>BELTRANO EXEMPLO DE SOUZA - 28528</option></select></div>
+      </div>
+      <div class="campo" style="margin-top:12px"><label for="motivo">Observação do Motivo</label><textarea id="motivo"></textarea></div>
+
+      <p style="margin:16px 0 8px"><strong>Produtos dispensados e valores</strong></p>
+      <table>
+        <thead><tr><th>Produto</th><th>Objeto do ressarcimento</th><th>Incorporado?</th><th>Quantidade</th><th></th><th>Valor</th><th>Data do custeio</th></tr></thead>
+        <tbody id="produtos"></tbody>
+      </table>
+      <template id="linha">
+        <tr data-produto-linha>
+          <td><select><option value="">Selecione</option><option>TEMOZOLOMIDA</option><option>ONDANSETRONA</option><option>INSULINA GLARGINA</option></select></td>
+          <td><select><option value="">Selecione</option><option>Medicamento 80%</option><option>Medicamento 100%</option></select></td>
+          <td><input type="checkbox" title="Incorporado?"></td>
+          <td><input type="number" min="0" placeholder="0"></td>
+          <td><select><option value="">Unid.</option><option>Caixa(s)</option><option>Unidade(s)</option><option>Frasco(s)</option></select></td>
+          <td><input placeholder="R$ 0,00"></td>
+          <td><input placeholder="dd/mm/aaaa"></td>
+        </tr>
+      </template>
+      <button type="button" id="adicionar" style="margin-top:8px">+ Adicionar Produto</button>
+    </section>
+
+    <div class="botoes">
+      <button type="button">Sair</button>
+      <span><button type="button" class="primario" id="salvar">Salvar rascunho</button><span id="salvo"></span></span>
+    </div>
+  </main>
+  <script>
+    const tbody = document.getElementById("produtos");
+    const novaLinha = () => tbody.append(document.getElementById("linha").content.cloneNode(true));
+    novaLinha();
+    document.getElementById("adicionar").onclick = novaLinha;
+    document.getElementById("salvar").onclick = () => {
+      document.getElementById("salvo").textContent = "Rascunho salvo (simulado) às " + new Date().toLocaleTimeString("pt-BR");
+    };
+  </script>
+</body>
+</html>

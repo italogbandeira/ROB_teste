@@ -24,7 +24,11 @@ ofícios PGE, laudos, prescrições) e preenche o módulo Ressarcimentos do SICI
    (`ficticios/avaliar.py`). Nessa máquina o instalador do Python é bloqueado: usa-se o Python
    portátil do NuGet em `%LOCALAPPDATA%\Programs\PythonPortable` e o Tesseract em
    `%LOCALAPPDATA%\Programs\Tesseract-OCR` (ver README).
-3. Próximo: extensão no SEI (gera PDF e envia ao serviço) e no SICI (preenche rascunho com
+3. Em andamento (25/11/2026): extensão em `extensao/` feita e testada na página simulada do SICI
+   (`ferramentas/sici-simulado/`, teste `servico/tests/test_extensao_sici.py`). Ainda sem acesso
+   ao SICI e ao SEI reais: quando houver, conferir rótulos/opções em `extensao/mapa-sici.js` com
+   `ferramentas/estrutura-tela.js`. Não usar o SEI de outra instituição com dados reais.
+   Plano original: extensão no SEI (gera PDF e envia ao serviço) e no SICI (preenche rascunho com
    destaque verde/amarelo e origem de cada campo). Precisa do HTML das telas do SEI e do SICI,
    salvo **sem dados pessoais**.
 4. Depois: tela "Documentos/valores" do SICI e dossiê de segurança para TI/DPO (`docs/seguranca.md`).
