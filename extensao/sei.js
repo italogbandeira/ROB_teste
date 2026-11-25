@@ -1,0 +1,107 @@
+// No SEI: botão "Ler processo com o agente" que gera o PDF do processo inteiro.
+// Faz só o que o servidor faria: abre "Gerar Arquivo PDF do Processo", marca todos os documentos
+// e clica em "Gerar". O download é capturado pelo background.js e enviado ao serviço local.
+// Não altera nada no processo: não assina, não envia, não tramita.
+(() => {
+  if (window.top !== window) return; // só no quadro principal
+
+  const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const normalizar = (t) =>
+    (t || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+  // O SEI mostra a barra de ícones e a tela de gerar PDF dentro do quadro "ifrVisualizacao".
+  function documentos() {
+    const docs = [document];
+    for (const f of document.querySelectorAll("iframe")) {
+      try {
+        if (f.contentDocument) docs.push(f.contentDocument);
+      } catch (_) {
+        /* quadro de outro site: ignora */
+      }
+    }
+    return docs;
+  }
+
+  function acharLinkPdf() {
+    for (const d of documentos()) {
+      const link =
+        d.querySelector('a[href*="procedimento_gerar_pdf"]') ||
+        d.querySelector('img[title*="Gerar Arquivo PDF" i], img[alt*="Gerar Arquivo PDF" i]')?.closest("a") ||
+        [...d.querySelectorAll("a[title]")].find((a) => /gerar arquivo pdf/i.test(a.title));
+      if (link) return link;
+    }
+    return null;
+  }
+
+  function acharBotaoGerar() {
+    for (const d of documentos()) {
+      const b = [...d.querySelectorAll('button, input[type="submit"], input[type="button"]')].find(
+        (el) => normalizar(el.value || el.textContent) === "gerar"
+      );
+      if (b) return { doc: d, botao: b };
+    }
+    return null;
+  }
+
+  async function aguardar(fn, segundos = 20) {
+    for (let i = 0; i < segundos * 4; i++) {
+      const r = fn();
+      if (r) return r;
+      await esperar(250);
+    }
+    return null;
+  }
+
+  function marcarTodos(doc) {
+    // opção "todos os documentos", se existir
+    for (const r of doc.querySelectorAll('input[type="radio"]')) {
+      const rotulo = normalizar(r.closest("label")?.textContent || doc.querySelector(`label[for="${r.id}"]`)?.textContent);
+      if (rotulo.includes("todos")) r.click();
+    }
+    let n = 0;
+    for (const c of doc.querySelectorAll('table input[type="checkbox"]')) {
+      if (!c.disabled && !c.checked) c.click();
+      if (c.checked) n++;
+    }
+    return n;
+  }
+
+  async function lerProcesso() {
+    const link = acharLinkPdf();
+    if (!link) return mostrar('Não achei o ícone "Gerar Arquivo PDF do Processo". Abra um processo primeiro.', "erro");
+    mostrar("Abrindo a tela de gerar PDF…");
+    link.click();
+
+    const alvo = await aguardar(acharBotaoGerar);
+    if (!alvo) return mostrar('A tela "Gerar PDF" não abriu. Clique no ícone de PDF e depois em "Gerar".', "erro");
+    const n = marcarTodos(alvo.doc);
+    mostrar(`Gerando o PDF com ${n || "todos os"} documentos… O SEI pode demorar em processos grandes.`);
+    alvo.botao.click();
+    mostrar("PDF solicitado. Quando o download terminar, a extensão envia ao agente (veja a fila no ícone).", "ok");
+  }
+
+  function mostrar(texto, tipo = "info") {
+    const msg = document.querySelector("#agente-barra .agente-msg");
+    if (!msg) return;
+    msg.textContent = texto;
+    msg.dataset.tipo = tipo;
+  }
+
+  function criarBarra() {
+    if (document.getElementById("agente-barra")) return;
+    const barra = document.createElement("div");
+    barra.id = "agente-barra";
+    const botao = document.createElement("button");
+    botao.type = "button";
+    botao.textContent = "Ler processo com o agente";
+    botao.onclick = () => lerProcesso().catch((e) => mostrar(e.message, "erro"));
+    const msg = document.createElement("span");
+    msg.className = "agente-msg";
+    msg.textContent = "Gera o PDF do processo e manda para o agente na sua máquina.";
+    barra.append(botao, msg);
+    document.body.append(barra);
+  }
+
+  // só aparece em páginas de processo (com a árvore de documentos ou a barra de ícones)
+  if (document.querySelector("#ifrArvore, #ifrVisualizacao") || acharLinkPdf()) criarBarra();
+})();

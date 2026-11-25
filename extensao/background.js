@@ -60,7 +60,11 @@ chrome.downloads.onChanged.addListener(async (delta) => {
   const c = await chrome.storage.local.get(PADRAO);
   if (!c.capturarDownloadsSei) return;
   const [item] = await chrome.downloads.search({ id: delta.id });
-  if (!item || !/\.pdf$/i.test(item.filename) || !/\/sei\//i.test(item.finalUrl || item.url)) return;
+  if (!item) return;
+  const endereco = item.finalUrl || item.url;
+  // No SEI o endereço pode ser "controlador.php?acao=...&nome_arquivo=SEI_xxx.pdf": vale o tipo do arquivo
+  const ehPdf = item.mime === "application/pdf" || /\.pdf$/i.test(item.filename) || /\.pdf(\b|$)/i.test(endereco);
+  if (!ehPdf || !/\/sei\//i.test(endereco)) return;
   try {
     const r = await fetch(item.finalUrl || item.url, { credentials: "include" });
     const bytes = await r.arrayBuffer();

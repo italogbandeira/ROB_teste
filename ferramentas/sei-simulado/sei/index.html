@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>SEI simulado</title>
+  <!-- Página FALSA, imitando o layout do SEI, só para testar a extensão. Dados fictícios. -->
+  <style>
+    body { margin: 0; font: 13px system-ui, sans-serif; background: #e9eef3; height: 100vh; display: flex; flex-direction: column; }
+    header { background: #155f9b; color: #fff; padding: 8px 16px; font-weight: 600; }
+    .aviso { background: #fff4d6; padding: 4px 16px; font-size: 12px; }
+    .corpo { flex: 1; display: flex; gap: 6px; padding: 6px; min-height: 0; }
+    iframe { border: 1px solid #c5d1dc; background: #fff; border-radius: 4px; }
+    #ifrArvore { width: 300px; }
+    #ifrVisualizacao { flex: 1; }
+  </style>
+</head>
+<body>
+  <header>sei! (simulado)</header>
+  <div class="aviso">Ambiente de teste com processo fictício. Não é o SEI.</div>
+  <div class="corpo">
+    <iframe id="ifrArvore" name="ifrArvore" src="arvore.html"></iframe>
+    <iframe id="ifrVisualizacao" name="ifrVisualizacao" src="processo.html"></iframe>
+  </div>
+</body>
+</html>

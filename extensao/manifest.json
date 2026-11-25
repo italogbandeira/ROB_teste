@@ -22,6 +22,16 @@
       "js": ["mapa-sici.js", "sici.js"],
       "css": ["sici.css"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*/sei/*",
+        "http://127.0.0.1/sei-simulado/*",
+        "http://127.0.0.1:8080/sei-simulado/*"
+      ],
+      "js": ["sei.js"],
+      "css": ["sici.css"],
+      "run_at": "document_idle"
     }
   ]
 }

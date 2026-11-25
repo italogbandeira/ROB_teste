@@ -69,8 +69,10 @@ Configuração por variável de ambiente (opcional):
    e escolha a pasta `extensao`.
 2. Com o serviço ligado (`python -m app`), clique no ícone da extensão: ele mostra se o serviço e o
    modelo estão prontos e a fila de processos.
-3. **Enviar o processo:** baixe o PDF pelo botão "Gerar Arquivo PDF do Processo" do SEI (a extensão
-   envia sozinha) ou use **Enviar PDF do processo…** no ícone.
+3. **Enviar o processo:** com o processo aberto no SEI, clique em **Ler processo com o agente** (barra
+   no canto inferior esquerdo). A extensão abre "Gerar Arquivo PDF do Processo", marca todos os
+   documentos e clica em **Gerar**; quando o download termina, envia o PDF ao serviço local. Também
+   funciona se você mesmo baixar o PDF pelo SEI, ou usar **Enviar PDF do processo…** no ícone.
 4. **Preencher:** abra o ressarcimento no SICI e clique em **Preencher com o agente** (barra no canto
    inferior esquerdo). Verde = conferido, amarelo = revisar, vermelho = não encaixou na lista.
    Passe o mouse sobre um campo para ver a origem. A extensão nunca salva: você confere e salva.
@@ -85,6 +87,12 @@ Existe uma página **simulada** do SICI com dados fictícios em `ferramentas/sic
 ```
 python -m http.server 8080 --bind 127.0.0.1 --directory ferramentas
 ```
+
+E um **SEI simulado** em <http://127.0.0.1:8080/sei-simulado/sei/> (mesmo servidor), com árvore de
+documentos, ícone de PDF e tela "Gerar PDF". Copie um PDF fictício para
+`ferramentas/sei-simulado/sei/SEI_3503055453.953893_2025-74.pdf` (por exemplo o
+`ficticios/saida/processo_grande.pdf`). O teste ponta a ponta, com a extensão carregada no Chromium
+do Playwright e download de verdade, é `python ferramentas/testar_extensao.py --esperar`.
 
 Envie `ficticios/saida/processo_digital.pdf` (gerado por `python ficticios/gerar.py`) pelo ícone da
 extensão, espere ficar "pronto" e abra <http://127.0.0.1:8080/sici-simulado/>.

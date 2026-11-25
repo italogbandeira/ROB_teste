@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font: 13px system-ui, sans-serif; margin: 8px; }
+    #divArvoreAcoes { display: flex; gap: 6px; padding: 8px; border: 1px solid #d9e2ec; border-radius: 6px; margin-bottom: 10px; }
+    #divArvoreAcoes a { display: inline-flex; width: 36px; height: 36px; align-items: center; justify-content: center;
+      border-radius: 4px; background: #f0f4f8; text-decoration: none; font-size: 11px; font-weight: 700; color: #155f9b; }
+    #divArvoreAcoes a.pdf { background: #e12d39; color: #fff; }
+  </style>
+</head>
+<body>
+  <div id="divArvoreAcoes">
+    <a href="#" title="Incluir Documento">+</a>
+    <a href="#" title="Consultar/Alterar Processo">i</a>
+    <a href="#" title="Enviar Processo">→</a>
+    <a href="#" title="Concluir Processo">✓</a>
+    <a class="pdf" href="gerar_pdf.html?acao=procedimento_gerar_pdf"><img alt="Gerar Arquivo PDF do Processo" title="Gerar Arquivo PDF do Processo" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="1" height="1">PDF</a>
+    <a href="#" title="Gerar Arquivo ZIP do Processo">ZIP</a>
+  </div>
+  <p>Processo aberto nas unidades:<br>UNIDADE FICTÍCIA - TESTE</p>
+</body>
+</html>
