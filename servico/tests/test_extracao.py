@@ -72,6 +72,27 @@ def test_nf_que_nao_soma_vai_para_revisar(pdf_digital, caso, modelo):
     assert r["valores"]["soma_valor_despendido"]["situacao"] == Situacao.REVISAR
 
 
+def test_limpar_nome():
+    from app.extrator import limpar_nome
+    assert limpar_nome("Dr(a). Beltrano  Exemplo") == "BELTRANO EXEMPLO"
+    assert limpar_nome("DRA. FULANA") == "FULANA"
+    assert limpar_nome("Doutor Ciclano") == "CICLANO"
+    assert limpar_nome("DRUMMOND SILVA") == "DRUMMOND SILVA"  # não corta nome que começa com "Dr"
+
+
+def test_crm_sem_titulo_do_medico(pdf_digital, caso, modelo):
+    # o qwen2.5 real devolveu "DR(A). NOME" no teste na máquina do setor
+    class ModeloComTitulo(type(modelo)):
+        def extrair(self, instrucao, texto, esquema):
+            r = super().extrair(instrucao, texto, esquema)
+            if "nome_medico" in r:
+                r["nome_medico"] = "Dr(a). " + r["nome_medico"]
+            return r
+
+    r = processar_pdf(pdf_digital, ModeloComTitulo(caso))
+    assert r["farmaceutico"]["crm"]["valor"] == f"{caso.medico} - {caso.crm}"
+
+
 def test_cpf_divergente_entre_documentos(caso, modelo):
     import io
     import gerar

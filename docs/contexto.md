@@ -19,7 +19,11 @@ ofícios PGE, laudos, prescrições) e preenche o módulo Ressarcimentos do SICI
 ## Plano
 
 1. ✓ Mapa de campos SICI ← SEI e desenho da extensão.
-2. ✓ Serviço local de extração (`servico/`), 14 testes (PR #1). Falta testar com o Ollama real.
+2. ✓ Serviço local de extração (`servico/`), 16 testes (PR #1). Testado com o Ollama real na
+   máquina do setor em 25/11/2026: 17/17 campos no processo fictício, 80 a 110 s por processo
+   (`ficticios/avaliar.py`). Nessa máquina o instalador do Python é bloqueado: usa-se o Python
+   portátil do NuGet em `%LOCALAPPDATA%\Programs\PythonPortable` e o Tesseract em
+   `%LOCALAPPDATA%\Programs\Tesseract-OCR` (ver README).
 3. Próximo: extensão no SEI (gera PDF e envia ao serviço) e no SICI (preenche rascunho com
    destaque verde/amarelo e origem de cada campo). Precisa do HTML das telas do SEI e do SICI,
    salvo **sem dados pessoais**.

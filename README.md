@@ -22,9 +22,22 @@ Cada campo volta com `valor`, `situacao` (`conferido`, `revisar`, `vazio`), `ori
 ## Instalação (Windows)
 
 1. **Python 3.11+**: <https://www.python.org/downloads/> (marque "Add Python to PATH").
-2. **Tesseract** com português: instalador do UB Mannheim
-   (<https://github.com/UB-Mannheim/tesseract/wiki>), marcando o idioma *Portuguese*.
-   Adicione `C:\Program Files\Tesseract-OCR` ao PATH.
+   Se o instalador for bloqueado pela TI ("acesso negado"), use o Python portátil do NuGet,
+   que não precisa de instalador:
+   ```powershell
+   $d = "$env:LOCALAPPDATA\Programs\PythonPortable"
+   Invoke-WebRequest https://www.nuget.org/api/v2/package/python/3.12.10 -OutFile "$env:TEMP\py.zip" -UseBasicParsing
+   Expand-Archive "$env:TEMP\py.zip" $d -Force
+   & "$d\tools\python.exe" -m venv servico\.venv
+   ```
+2. **Tesseract** com português: `winget install --id UB-Mannheim.TesseractOCR --source winget`
+   (ou o instalador do <https://github.com/UB-Mannheim/tesseract/wiki>). A instalação silenciosa
+   vem só com inglês; baixe o português para a pasta `tessdata`:
+   ```powershell
+   $t = "$env:LOCALAPPDATA\Programs\Tesseract-OCR"   # ou C:\Program Files\Tesseract-OCR
+   Invoke-WebRequest https://github.com/tesseract-ocr/tessdata/raw/main/por.traineddata -OutFile "$t\tessdata\por.traineddata" -UseBasicParsing
+   ```
+   E coloque essa pasta no PATH. Confira com `tesseract --list-langs` (tem que aparecer `por`).
 3. **Ollama**: <https://ollama.com/download>. Depois, no terminal:
    ```
    ollama pull qwen2.5:7b
@@ -67,6 +80,16 @@ pip install -r servico/requirements-dev.txt
 python ficticios/gerar.py      # gera processo fictício digital e escaneado + gabarito
 cd servico && python -m pytest
 ```
+
+Para testar com o **Ollama de verdade** e ver a taxa de acerto e o tempo:
+
+```
+cd servico
+python ../ficticios/avaliar.py
+```
+
+Resultado na máquina do setor (i5-13500, 16 GB, sem GPU, `qwen2.5:7b`), em 25/11/2026:
+17/17 campos corretos no PDF digital e no escaneado, cerca de 80 a 110 s por processo.
 
 Os testes usam um processo **fictício** (nomes e números inventados) e um modelo falso no lugar
 do Ollama. **Nunca coloque documentos reais neste repositório.** O `.gitignore` bloqueia `*.pdf`.

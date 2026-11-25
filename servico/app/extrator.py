@@ -30,6 +30,17 @@ RE_TOTAL_NF = re.compile(r"VALOR\s+TOTAL\s+DA\s+NOTA\s*[:\n ]*\s*(?:R\$\s*)?([\d
 RE_EMISSAO = re.compile(r"(?:DATA\s+(?:DA\s+)?EMISS[AÃ]O)\s*[:\n ]*\s*(\d{2}/\d{2}/\d{4})", re.I)
 RE_REQUERIDO = re.compile(r"em face d[oae]s?\s+(UNI[AÃ]O|ESTADO DE PERNAMBUCO|MUNIC[IÍ]PIO DE [A-ZÀ-Ú ]+)", re.I)
 
+RE_TITULO = re.compile(r"^(?:DR\(A\)|DRA|DR|DOUTORA|DOUTOR|DOUTOR\(A\)|SRA|SR|PROF)\.?\s+", re.I)
+
+
+def limpar_nome(nome: str) -> str:
+    """Tira títulos como 'Dr(a).' e espaços extras: o SICI guarda só o nome."""
+    nome = " ".join(nome.split()).upper()
+    while (m := RE_TITULO.match(nome)):
+        nome = nome[m.end():]
+    return nome
+
+
 def _origem(doc: DocumentoSeparado, trecho: str) -> Origem:
     for p in doc.paginas:
         if trecho and trecho in p.texto:
@@ -170,7 +181,7 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None) -> Resulta
             if doc.tipo != "documentos_pessoais":
                 r = _perguntar(modelo, INSTRUCAO_PARTES, texto, ESQUEMA_PARTES, avisos)
                 if r.get("nome_autor"):
-                    nome = r["nome_autor"].strip().upper()
+                    nome = limpar_nome(r["nome_autor"])
                     achado = nome in texto.upper()
                     cand["nome_autor"].append(_campo(
                         nome, doc, ok=False,
@@ -194,7 +205,7 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None) -> Resulta
             if m := RE_CRM.search(texto):
                 numero = m.group(1)
                 r = _perguntar(modelo, INSTRUCAO_MEDICO, texto, ESQUEMA_MEDICO, avisos)
-                nome = (r.get("nome_medico") or "").strip().upper()
+                nome = limpar_nome(r.get("nome_medico") or "")
                 valor = f"{nome} - {numero}" if nome else numero
                 cand["crm"].append(_campo(valor, doc, numero, ok=bool(nome) and nome in texto.upper(),
                                           motivo="Confirmar nome do médico"))
