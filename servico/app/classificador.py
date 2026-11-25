@@ -34,7 +34,8 @@ PADROES: list[tuple[str, list[str]]] = [
     ("sisbajud", [r"\bsisbajud\b", r"bloqueio de valores"]),
     ("peticao_inicial", [r"peti[cç][aã]o inicial", r"excelent[ií]ssimo"]),
     ("decisao_liminar", [r"decis[aã]o liminar", r"defiro a liminar"]),
-    ("decisao_judicial", [r"\bsenten[cç]a\b", r"\bdecis[aã]o\b", r"\bdespacho\b"]),
+    # "despacho" fica de fora: no SEI quase sempre é administrativo, não judicial
+    ("decisao_judicial", [r"\bsenten[cç]a\b", r"\bdecis[aã]o\b"]),
     ("oficio_pge", [r"procuradoria geral do estado", r"\bpge\b"]),
     ("prescricao", [r"\breceitu[aá]rio\b", r"prescri[cç][aã]o m[eé]dica", r"\buso cont[ií]nuo\b"]),
     ("laudo", [r"\blaudo\b", r"relat[oó]rio m[eé]dico"]),

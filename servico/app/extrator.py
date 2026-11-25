@@ -154,6 +154,8 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None) -> Resulta
     cand: dict[str, list[Campo]] = defaultdict(list)
     produtos: list[Produto] = []
     numero_sei: str | None = None
+    docs_partes: list[DocumentoSeparado] = []
+    docs_medico: list[tuple[DocumentoSeparado, str]] = []
 
     for doc in docs:
         texto = doc.texto
@@ -179,16 +181,7 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None) -> Resulta
                 cand["requerido"].append(_campo(req, doc, m.group(0)))
 
             if doc.tipo != "documentos_pessoais":
-                r = _perguntar(modelo, INSTRUCAO_PARTES, texto, ESQUEMA_PARTES, avisos)
-                if r.get("nome_autor"):
-                    nome = limpar_nome(r["nome_autor"])
-                    achado = nome in texto.upper()
-                    cand["nome_autor"].append(_campo(
-                        nome, doc, ok=False,
-                        motivo="Nome lido pelo modelo" if achado else "Nome lido pelo modelo e não encontrado igual no texto",
-                    ))
-                if r.get("requerido") and not cand["requerido"]:
-                    cand["requerido"].append(_campo(r["requerido"], doc, ok=False, motivo="Requerido lido pelo modelo"))
+                docs_partes.append(doc)
 
         if doc.tipo == "oficio_pge" and (m := RE_DATA.search(texto)):
             cand["data_envio_sei_pge"].append(_campo(m.group(0), doc, ok=v.data_valida(m.group(0)),
@@ -203,15 +196,15 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None) -> Resulta
                 cid = m.group(1).upper()
                 cand["cid"].append(_campo(cid, doc, m.group(1), v.cid_valido(cid), "CID em formato inválido"))
             if m := RE_CRM.search(texto):
-                numero = m.group(1)
-                r = _perguntar(modelo, INSTRUCAO_MEDICO, texto, ESQUEMA_MEDICO, avisos)
-                nome = limpar_nome(r.get("nome_medico") or "")
-                valor = f"{nome} - {numero}" if nome else numero
-                cand["crm"].append(_campo(valor, doc, numero, ok=bool(nome) and nome in texto.upper(),
-                                          motivo="Confirmar nome do médico"))
+                docs_medico.append((doc, m.group(1)))
 
         if doc.tipo == "nota_fiscal":
             produtos.extend(_produtos_nf(doc, modelo, avisos))
+
+    # O modelo é lento na CPU (~25 s por chamada): pergunta UMA vez no melhor documento e
+    # confirma por busca de texto nos demais, o que é instantâneo.
+    _partes(docs_partes, docs, modelo, cand, avisos)
+    _medico(docs_medico, modelo, cand, avisos)
 
     triagem = Triagem(
         cpf_autor=_escolher(cand["cpf_autor"], "CPF"),
@@ -233,6 +226,47 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None) -> Resulta
         valores=_consolidar(produtos),
         avisos=avisos,
     )
+
+
+PRIORIDADE_PARTES = ["oficio_pge", "peticao_inicial", "decisao_liminar", "decisao_judicial"]
+
+
+def _partes(docs_partes: list[DocumentoSeparado], todos: list[DocumentoSeparado], modelo: ModeloJSON | None,
+            cand: dict[str, list[Campo]], avisos: list[str]) -> None:
+    ordem = sorted(docs_partes, key=lambda d: PRIORIDADE_PARTES.index(d.tipo))
+    for doc in ordem[:2]:  # no máximo 2 tentativas
+        r = _perguntar(modelo, INSTRUCAO_PARTES, doc.texto, ESQUEMA_PARTES, avisos)
+        if r.get("requerido") and not cand["requerido"]:
+            cand["requerido"].append(_campo(r["requerido"], doc, ok=False, motivo="Requerido lido pelo modelo"))
+        if not r.get("nome_autor"):
+            continue
+        nome = limpar_nome(r["nome_autor"])
+        aparece = [d for d in todos if nome and nome in " ".join(d.texto.upper().split())]
+        if len(aparece) >= 2:
+            cand["nome_autor"].append(_campo(nome, doc))  # escrito igual em 2+ documentos
+        else:
+            cand["nome_autor"].append(_campo(
+                nome, doc, ok=False,
+                motivo="Nome lido pelo modelo" if aparece else "Nome lido pelo modelo e não encontrado igual no texto",
+            ))
+        return
+
+
+def _medico(docs_medico: list[tuple[DocumentoSeparado, str]], modelo: ModeloJSON | None,
+            cand: dict[str, list[Campo]], avisos: list[str]) -> None:
+    if not docs_medico:
+        return
+    docs_medico = sorted(docs_medico, key=lambda x: x[0].tipo != "laudo")  # laudo primeiro
+    doc, numero = docs_medico[0]
+    numeros = {n for _d, n in docs_medico}
+    r = _perguntar(modelo, INSTRUCAO_MEDICO, doc.texto, ESQUEMA_MEDICO, avisos)
+    nome = limpar_nome(r.get("nome_medico") or "")
+    valor = f"{nome} - {numero}" if nome else numero
+    if len(numeros) > 1:
+        ok, motivo = False, f"CRM diferente entre documentos: {', '.join(sorted(numeros))}"
+    else:
+        ok, motivo = bool(nome) and nome in " ".join(doc.texto.upper().split()), "Confirmar nome do médico"
+    cand["crm"].append(_campo(valor, doc, numero, ok=ok, motivo=motivo))
 
 
 def _produtos_nf(doc: DocumentoSeparado, modelo: ModeloJSON | None, avisos: list[str]) -> list[Produto]:
