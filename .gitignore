@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+ficticios/saida/
+*.db
+# nunca versionar documentos reais
+*.pdf
+!ficticios/*.pdf
