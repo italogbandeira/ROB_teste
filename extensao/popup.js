@@ -64,6 +64,28 @@ $("ultimo").onclick = async () => {
   setTimeout(atualizar, 1500);
 };
 
+// Pede um segundo clique para confirmar (o confirm() pode fechar o popup).
+let limparTimer;
+$("limpar").onclick = async () => {
+  const b = $("limpar");
+  if (!b.classList.contains("confirmar")) {
+    b.classList.add("confirmar");
+    b.textContent = "Clique de novo para apagar tudo";
+    limparTimer = setTimeout(() => {
+      b.classList.remove("confirmar");
+      b.textContent = "Limpar fila e histórico";
+    }, 4000);
+    return;
+  }
+  clearTimeout(limparTimer);
+  b.classList.remove("confirmar");
+  b.textContent = "Limpar fila e histórico";
+  const r = await pedir({ tipo: "limpar" });
+  $("status").className = "status " + (r.ok ? "ok" : "erro");
+  $("status").textContent = r.ok ? `Fila e histórico apagados (${r.dados.apagados} itens).` : r.erro;
+  setTimeout(atualizar, 2500);
+};
+
 $("enviar").onclick = () => $("arquivo").click();
 $("arquivo").onchange = async (ev) => {
   const f = ev.target.files[0];

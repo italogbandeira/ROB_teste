@@ -53,6 +53,20 @@ def test_fluxo_completo(cliente, pdf_digital, caso):
     assert acoes == ["extraido", "validado"]
 
 
+def test_limpar_fila_e_historico(cliente, pdf_digital):
+    c, app = cliente
+    for _ in range(3):
+        c.post("/processos", headers=EXT, files={"arquivo": ("p.pdf", pdf_digital, "application/pdf")})
+    assert c.delete("/processos", headers={"origin": "https://site-qualquer.com"}).status_code == 403
+    r = c.delete("/processos", headers=EXT)
+    assert r.status_code == 200 and r.json()["apagados"] == 3
+    time.sleep(0.5)  # o que estava sendo lido termina, mas não volta para a lista
+    assert c.get("/processos", headers=EXT).json() == []
+    assert app.state.fila.qsize() == 0
+    acoes = [a for (a,) in app.state.store._db.execute("SELECT acao FROM auditoria")]
+    assert "limpeza" in acoes
+
+
 def test_ollama_so_local():
     with pytest.raises(ValueError):
         Ollama(url="http://10.0.0.5:11434")

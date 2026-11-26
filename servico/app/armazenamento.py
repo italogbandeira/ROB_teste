@@ -84,6 +84,11 @@ class Armazenamento:
         with self._trava, self._db:
             return self._db.execute("DELETE FROM processos WHERE id = ? OR numero_sei = ?", (chave, chave)).rowcount
 
+    def apagar_tudo(self) -> int:
+        """Apaga a fila e os resultados. A auditoria (sem dado pessoal) fica."""
+        with self._trava, self._db:
+            return self._db.execute("DELETE FROM processos").rowcount
+
     def auditar(self, numero_sei: str | None, acao: str, detalhe: dict | None = None) -> None:
         with self._trava, self._db:
             self._db.execute(

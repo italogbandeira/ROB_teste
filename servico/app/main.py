@@ -48,6 +48,8 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
         while True:
             id_, conteudo = fila.get()
             try:
+                if not store.buscar(id_):  # apagado pelo "Limpar fila e histórico"
+                    continue
                 store.atualizar(id_, "processando")
                 resultado = processar_pdf(conteudo, obter_modelo())
                 store.atualizar(id_, "pronto", numero_sei=resultado["numero_sei"], resultado=resultado)
@@ -90,6 +92,19 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
     @app.get("/processos", dependencies=[Depends(so_extensao)])
     def listar() -> list[dict]:
         return store.listar()
+
+    @app.delete("/processos", dependencies=[Depends(so_extensao)])
+    def limpar() -> dict:
+        """Esvazia a fila e apaga todos os resultados. O que já está sendo lido termina, mas é descartado."""
+        while True:
+            try:
+                fila.get_nowait()
+                fila.task_done()
+            except queue.Empty:
+                break
+        apagados = store.apagar_tudo()
+        store.auditar(None, "limpeza", {"apagados": apagados})
+        return {"ok": True, "apagados": apagados}
 
     @app.get("/processos/{chave:path}", dependencies=[Depends(so_extensao)])
     def buscar(chave: str) -> dict:

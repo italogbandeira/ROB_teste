@@ -17,6 +17,8 @@
     .principal { background: #1f6feb; color: #fff; border: 0; border-radius: 6px; width: 100%; padding: 8px; }
     .principal:disabled { background: #9fb3c8; cursor: default; }
     li a { font-size: 11px; margin-left: 6px; }
+    .perigo { background: #fff; color: #b42318; border: 1px solid #f0b4ae; border-radius: 6px; font-size: 12px; padding: 4px 8px; }
+    .perigo.confirmar { background: #b42318; color: #fff; }
     .dir { display: flex; align-items: center; }
   </style>
 </head>
@@ -34,6 +36,7 @@
 
   <h2 style="font-size:13px;margin:12px 0 0">Fila</h2>
   <ul id="fila"><li><small>Vazia</small></li></ul>
+  <button id="limpar" class="perigo">Limpar fila e histórico</button>
 
   <label><input id="capturar" type="checkbox"> Enviar automaticamente PDFs baixados do SEI</label>
   <label><input id="modoTeste" type="checkbox"> Modo teste no SEI: só confere a tela "Gerar PDF", não gera nem baixa</label>

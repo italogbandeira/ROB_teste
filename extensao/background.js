@@ -35,6 +35,8 @@ chrome.runtime.onMessage.addListener((msg, _remetente, responder) => {
         return chamar("/saude");
       case "listar":
         return chamar("/processos");
+      case "limpar":
+        return chamar("/processos", { method: "DELETE" });
       case "buscar":
         return chamar("/processos/" + encodeURIComponent(msg.chave).replace(/%2F/g, "/"));
       case "validado":
