@@ -3,12 +3,17 @@ from __future__ import annotations
 
 import io
 import re
+import subprocess
 from dataclasses import dataclass
 
 import pymupdf as fitz
 
 MIN_CARACTERES_TEXTO = 40  # abaixo disso a página é tratada como imagem
 DPI_OCR = 300
+
+
+class ErroOCR(RuntimeError):
+    pass
 
 
 @dataclass
@@ -32,14 +37,27 @@ def qualidade(texto: str) -> float:
     return boas / len(pedacos)
 
 
-def _ocr_imagem(imagem) -> str:
+def _tesseract(imagem, *opcoes: str) -> str:
+    """Passa a imagem pela memória (stdin/stdout). O pytesseract gravaria a página num arquivo temporário."""
     import pytesseract
 
-    return pytesseract.image_to_string(imagem, lang="por", config="--psm 6")
+    png = io.BytesIO()
+    imagem.save(png, "PNG")
+    r = subprocess.run(
+        [pytesseract.pytesseract.tesseract_cmd, "stdin", "stdout", *opcoes],
+        input=png.getvalue(), capture_output=True, timeout=180,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if r.returncode != 0:
+        raise ErroOCR(r.stderr.decode("utf-8", "replace")[:300])
+    return r.stdout.decode("utf-8", "replace")
+
+
+def _ocr_imagem(imagem) -> str:
+    return _tesseract(imagem, "-l", "por", "--psm", "6")
 
 
 def _ocr(pagina: "fitz.Page") -> str:
-    import pytesseract
     from PIL import Image
 
     pix = pagina.get_pixmap(dpi=DPI_OCR)
@@ -51,10 +69,10 @@ def _ocr(pagina: "fitz.Page") -> str:
     # Página deitada ou de cabeça para baixo (foto de celular): tenta endireitar.
     angulos: list[int] = []
     try:
-        osd = pytesseract.image_to_osd(imagem, config="--psm 0")
+        osd = _tesseract(imagem, "--psm", "0")
         if m := re.search(r"Rotate: (\d+)", osd):
             angulos.append(int(m.group(1)))
-    except pytesseract.TesseractError:
+    except ErroOCR:
         pass  # pouca letra para o detector: testa os ângulos um a um
     angulos += [a for a in (90, 180, 270) if a not in angulos]
 

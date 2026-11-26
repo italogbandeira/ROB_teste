@@ -1,7 +1,7 @@
 // Única parte da extensão que fala com o serviço local (127.0.0.1).
 // Os scripts das páginas pedem por mensagem; assim o SICI e o SEI nunca acessam o serviço direto.
 
-const PADRAO = { servico: "http://127.0.0.1:8765", token: "", capturarDownloadsSei: true };
+const PADRAO = { servico: "http://127.0.0.1:8765", token: "", capturarDownloadsSei: true, apagarPdfBaixado: true };
 
 async function config() {
   const c = await chrome.storage.local.get(PADRAO);
@@ -34,17 +34,25 @@ chrome.runtime.onMessage.addListener((msg, _remetente, responder) => {
       case "saude":
         return chamar("/saude");
       case "listar":
+        await apagarBaixadosLidos();
         return chamar("/processos");
-      case "limpar":
-        return chamar("/processos", { method: "DELETE" });
+      case "limpar": {
+        const r = await chamar("/processos", { method: "DELETE" });
+        await apagarBaixadosLidos();
+        return r;
+      }
       case "buscar":
+        await apagarBaixadosLidos();
         return chamar("/processos/" + encodeURIComponent(msg.chave).replace(/%2F/g, "/"));
-      case "validado":
-        return chamar("/processos/" + encodeURIComponent(msg.chave).replace(/%2F/g, "/") + "/validado", {
+      case "validado": {
+        const r = await chamar("/processos/" + encodeURIComponent(msg.chave).replace(/%2F/g, "/") + "/validado", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(msg.resumo || {}),
         });
+        await apagarBaixadosLidos();
+        return r;
+      }
       case "enviarPdf":
         return enviarPdf(new Uint8Array(msg.bytes), msg.nome);
       case "ultimoPdf": {
@@ -97,8 +105,49 @@ async function ultimoPdf() {
 async function enviarItem(item) {
   const r = await fetch(item.finalUrl || item.url, { credentials: "include" });
   if (!r.ok) throw new Error(`Não consegui ler o PDF (${r.status}). Envie pelo botão "Enviar PDF do processo…"`);
-  return enviarPdf(await r.arrayBuffer(), nomeDe(item));
+  const env = await enviarPdf(await r.arrayBuffer(), nomeDe(item));
+  if (/\/sei\//i.test(item.finalUrl || item.url)) await anotarBaixado(env.id, item.id);
+  return env;
 }
+
+// ---------- apagar o PDF que ficou em Downloads ----------
+// Só os PDFs vindos do SEI e enviados por aqui, e só depois que o agente terminou de ler
+// (se der erro, o arquivo fica para tentar de novo).
+
+let vez = Promise.resolve(); // uma alteração da lista por vez
+const emOrdem = (fn) => (vez = vez.then(fn, fn));
+
+function anotarBaixado(idProcesso, idDownload) {
+  return emOrdem(async () => {
+    const { baixados } = await chrome.storage.local.get({ baixados: {} });
+    baixados[idProcesso] = idDownload;
+    await chrome.storage.local.set({ baixados });
+    chrome.alarms.create("apagar-baixados", { periodInMinutes: 1 });
+  });
+}
+
+function apagarBaixadosLidos() {
+  return emOrdem(async () => {
+    const { baixados, apagarPdfBaixado } = await chrome.storage.local.get({ baixados: {}, apagarPdfBaixado: true });
+    if (!apagarPdfBaixado || !Object.keys(baixados).length) return;
+    const situacoes = new Map((await chamar("/processos")).map((p) => [p.id, p.situacao]));
+    const pendente = (id) => ["na_fila", "processando"].includes(situacoes.get(id));
+    for (const [idProcesso, idDownload] of Object.entries(baixados)) {
+      // ausente na lista = já validado, limpo ou vencido
+      if (pendente(idProcesso) || situacoes.get(idProcesso) === "erro") continue;
+      // o mesmo arquivo pode ter sido enviado de novo e ainda estar na fila
+      if (Object.entries(baixados).some(([outro, d]) => d === idDownload && pendente(outro))) continue;
+      await chrome.downloads.removeFile(idDownload).catch(() => {}); // já apagado pelo usuário
+      delete baixados[idProcesso];
+    }
+    await chrome.storage.local.set({ baixados });
+    if (!Object.keys(baixados).length) await chrome.alarms.clear("apagar-baixados");
+  }).catch(() => {}); // agente desligado: tenta na próxima
+}
+
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === "apagar-baixados") apagarBaixadosLidos();
+});
 
 function avisar(titulo, texto) {
   chrome.action.setBadgeText({ text: "1" });

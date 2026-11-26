@@ -98,10 +98,15 @@
       : tipo === "lista" ? escolherOpcao(el, campo.valor)
       : escreverTexto(el, campo.valor);
     destacar(el, campo, ok ? null : "falhou");
+    if (ok) preenchidos.set(el, valorAtual(el));
     contagem[ok ? (campo.situacao === "conferido" ? "conferidos" : "revisar") : "falhou"]++;
   }
 
   // ---------- preenchimento ----------
+
+  const preenchidos = new Map(); // campo -> valor deixado pelo agente (para contar correções)
+  const valorAtual = (el) => (el.type === "checkbox" ? String(el.checked) : el.value);
+  let ultimo = null; // { sei, conferidos, revisar, falhou }
 
   function numeroSeiDaTela() {
     const el = campoDoRotulo("Nº SEI");
@@ -120,6 +125,7 @@
 
     const res = r.dados.resultado;
     const c = { conferidos: 0, revisar: 0, falhou: 0 };
+    preenchidos.clear();
 
     for (const m of MAPA_SICI.triagem) aplicar(campoDoRotulo(m.rotulo), res.triagem[m.chave], m.tipo, c);
     for (const m of MAPA_SICI.farmaceutico) aplicar(campoDoRotulo(m.rotulo), res.farmaceutico[m.chave], m.tipo, c);
@@ -135,6 +141,32 @@
         `. Passe o mouse sobre um campo para ver a origem. Confira e salve você mesmo.${avisos}`,
       c.falhou ? "erro" : "ok"
     );
+    ultimo = { sei, ...c };
+    botaoSalvei(true);
+  }
+
+  // Depois que o servidor salvou no SICI: apaga o resultado do agente e registra só contagens.
+  async function validar() {
+    const b = document.getElementById("agente-salvei");
+    if (!b.dataset.confirmar) {
+      b.dataset.confirmar = "1";
+      b.textContent = "Clique de novo para apagar os dados do agente";
+      setTimeout(() => b.dataset.confirmar && botaoSalvei(true), 5000);
+      return;
+    }
+    const { sei, ...contagem } = ultimo;
+    const corrigidos = [...preenchidos].filter(([el, v]) => el.isConnected && valorAtual(el) !== v).length;
+    const r = await pedir({ tipo: "validado", chave: sei, resumo: { ...contagem, corrigidos } });
+    if (!r.ok) return mostrar(r.erro, "erro");
+    botaoSalvei(false);
+    mostrar(`Pronto: os dados do processo ${sei} foram apagados do agente.`, "ok");
+  }
+
+  function botaoSalvei(visivel) {
+    const b = document.getElementById("agente-salvei");
+    b.hidden = !visivel;
+    delete b.dataset.confirmar;
+    b.textContent = "Já salvei no SICI";
   }
 
   async function preencherProdutos(produtos, c) {
@@ -176,7 +208,13 @@
     const msg = document.createElement("span");
     msg.className = "agente-msg";
     msg.textContent = "Rascunho: o agente só preenche. Quem confere e salva é você.";
-    barra.append(botao, msg);
+    const salvei = document.createElement("button");
+    salvei.type = "button";
+    salvei.id = "agente-salvei";
+    salvei.hidden = true;
+    salvei.textContent = "Já salvei no SICI";
+    salvei.onclick = () => validar().catch((e) => mostrar(e.message, "erro"));
+    barra.append(botao, salvei, msg);
     document.body.append(barra);
   }
 

@@ -8,6 +8,8 @@
   flex: none; font: inherit; font-weight: 600; padding: 6px 12px; border: 0; border-radius: 6px;
   background: #3ebd93; color: #062b1f; cursor: pointer;
 }
+#agente-barra button[hidden] { display: none; }
+#agente-barra #agente-salvei { background: #d9e2ec; color: #102a43; }
 #agente-barra .agente-msg[data-tipo="erro"] { color: #ffb4b4; }
 #agente-barra .agente-msg[data-tipo="ok"] { color: #c6f7e2; }
 

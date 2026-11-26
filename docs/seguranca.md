@@ -4,16 +4,21 @@ Base para a justificativa a ser enviada à TI e ao encarregado de dados (DPO).
 
 ## O que o sistema garante por desenho
 
-- **Processamento local.** O PDF é lido em memória e nunca é gravado em disco. Só o resultado
-  extraído (JSON) fica num SQLite local até a validação.
+- **Processamento local.** O agente recebe e lê o PDF em memória, inclusive no OCR, sem gravar
+  cópia. Só o resultado extraído (JSON) fica num SQLite local.
+- **PDF baixado.** O navegador salva o PDF do SEI na pasta Downloads. A extensão apaga esse arquivo
+  depois que o agente termina de ler (opção ligada por padrão). Se a leitura falhar, se o navegador
+  for fechado antes, ou se o arquivo for escolhido à mão, ele continua na máquina.
 - **Sem rede externa.** O serviço e o Ollama escutam só em `127.0.0.1`. O código recusa configurar
   o Ollama em outro endereço (`app/llm.py`). A internet só é usada uma vez, para baixar o modelo.
 - **Só a extensão chama o serviço.** Requisições vindas de sites (cabeçalho `Origin` que não seja de
   extensão) são recusadas, para que uma página aberta no navegador não consiga ler os dados.
   Opcionalmente, um token compartilhado (`AGENTE_TOKEN`).
-- **Retenção curta.** O resultado é apagado quando o servidor confirma que salvou no SICI, ou em
-  7 dias no máximo.
-- **Auditoria sem dado pessoal.** Registra só nº SEI, ação (extraído, validado) e data.
+- **Retenção curta.** O resultado é apagado quando o servidor clica em "Já salvei no SICI" ou em
+  "Limpar fila e histórico". Sem isso, vence em 7 dias (conferido de hora em hora enquanto o agente
+  está ligado, e ao ligar).
+- **Auditoria sem dado pessoal.** Registra nº SEI, ação (extraído, validado, limpeza), data e
+  contagens de campos.
 - **Humano no controle.** A extensão só preenche rascunho. Salvar, avançar etapa e assinar são
   sempre do servidor. Campos não confirmados por regra vão marcados para revisão.
 - **Desenvolvimento com dados fictícios.** Nenhum documento real é usado para desenvolver ou testar

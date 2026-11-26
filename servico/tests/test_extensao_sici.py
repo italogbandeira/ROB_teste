@@ -55,7 +55,7 @@ def valor(pagina, seletor):
 def test_preenche_sici_simulado(navegador, pdf_digital, caso, modelo):
     resultado = processar_pdf(pdf_digital, modelo)
     pagina = abrir_com_extensao(navegador, resultado)
-    pagina.click("#agente-barra button")
+    pagina.click("#agente-barra button >> nth=0")
     # espera o fim ("ok" ou "erro"); "info" é a mensagem de "Buscando…"
     pagina.wait_for_function("['ok', 'erro'].includes(document.querySelector('#agente-barra .agente-msg').dataset.tipo)")
     msg = pagina.inner_text("#agente-barra .agente-msg")
@@ -93,6 +93,17 @@ def test_preenche_sici_simulado(navegador, pdf_digital, caso, modelo):
     assert pagina.eval_on_selector("#cpf", "el => el.classList.contains('agente-conferido')")
     assert pagina.eval_on_selector("#constricao", "el => el.classList.contains('agente-revisar')")
     assert "não encaixaram" not in msg, msg
+
+    # "Já salvei no SICI" pede dois cliques e só envia contagens
+    pagina.fill("#nome", "NOME CORRIGIDO")
+    pagina.click("#agente-salvei")
+    assert len(pagina.evaluate("window.__pedidos")) == 1
+    pagina.click("#agente-salvei")
+    pagina.wait_for_selector("#agente-salvei", state="hidden")
+    pedido = pagina.evaluate("window.__pedidos[1]")
+    assert pedido["tipo"] == "validado" and pedido["chave"] == caso.numero_sei
+    assert pedido["resumo"]["corrigidos"] == 1
+    assert all(isinstance(v, int) for v in pedido["resumo"].values())
     pagina.close()
 
 
@@ -103,7 +114,7 @@ def test_sem_resultado_avisa(navegador):
         window.chrome.runtime = { sendMessage: async () => ({ ok: false, erro: 'Processo não encontrado' }) }; }""")
     pagina.add_script_tag(path=str(EXT / "mapa-sici.js"))
     pagina.add_script_tag(path=str(EXT / "sici.js"))
-    pagina.click("#agente-barra button")
+    pagina.click("#agente-barra button >> nth=0")
     pagina.wait_for_function("document.querySelector('#agente-barra .agente-msg').dataset.tipo === 'erro'")
     assert "Envie o PDF" in pagina.inner_text("#agente-barra .agente-msg")
     assert valor(pagina, "#cpf") == ""

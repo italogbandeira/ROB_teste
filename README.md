@@ -104,6 +104,7 @@ extensão, espere ficar "pronto" e abra <http://127.0.0.1:8080/sici-simulado/>.
 | `GET` | `/saude` | Serviço no ar e se o modelo está disponível |
 | `POST` | `/processos` | Envia o PDF (`arquivo`), entra na fila |
 | `GET` | `/processos` | Lista a fila (sem dados pessoais) |
+| `DELETE` | `/processos` | Esvazia a fila e apaga os resultados |
 | `GET` | `/processos/{id ou nº SEI}` | Situação e resultado |
 | `POST` | `/processos/{id ou nº SEI}/validado` | Servidor salvou no SICI: apaga o resultado e registra auditoria |
 

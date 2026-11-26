@@ -67,6 +67,36 @@ def test_limpar_fila_e_historico(cliente, pdf_digital):
     assert "limpeza" in acoes
 
 
+def test_vencidos_somem_sem_reiniciar(cliente):
+    c, app = cliente
+    app.state.store.criar("velho")
+    with app.state.store._db as db:
+        db.execute("UPDATE processos SET criado_em = '2020-01-01T00:00:00+00:00'")
+    assert c.get("/processos", headers=EXT).json() == []
+
+
+def test_validado_apaga_envios_repetidos(cliente, pdf_digital, caso):
+    c, _ = cliente
+    for _ in range(2):
+        r = c.post("/processos", headers=EXT, files={"arquivo": ("p.pdf", pdf_digital, "application/pdf")})
+        esperar(c, r.json()["id"])
+    assert c.post(f"/processos/{caso.numero_sei}/validado", headers=EXT, json={}).status_code == 200
+    assert c.get("/processos", headers=EXT).json() == []
+
+
+def test_pdf_grande_fica_na_memoria(cliente, monkeypatch):
+    import tempfile
+
+    def proibido(self):
+        raise AssertionError("o envio foi gravado em disco")
+
+    monkeypatch.setattr(tempfile.SpooledTemporaryFile, "rollover", proibido)
+    c, _ = cliente
+    grande = b"x" * (3 * 1024 * 1024)
+    r = c.post("/processos", headers=EXT, files={"arquivo": ("x.pdf", grande, "application/pdf")})
+    assert r.status_code == 415
+
+
 def test_ollama_so_local():
     with pytest.raises(ValueError):
         Ollama(url="http://10.0.0.5:11434")

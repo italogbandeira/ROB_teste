@@ -8,10 +8,13 @@ from __future__ import annotations
 import os
 import queue
 import threading
+import time
 import uuid
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
+from starlette.formparsers import MultiPartParser
 
 from . import classificador, pdf
 from .armazenamento import Armazenamento
@@ -21,6 +24,15 @@ from .llm import ModeloJSON, Ollama
 PASTA_DADOS = Path(os.environ.get("AGENTE_DADOS", Path.home() / ".agente-sei-sici"))
 TOKEN = os.environ.get("AGENTE_TOKEN", "")  # mesmo valor configurado na extensão
 TAMANHO_MAX = 200 * 1024 * 1024
+FOLGA_FORMULARIO = 1024 * 1024  # cabeçalhos do multipart em volta do PDF
+INTERVALO_EXPURGO = 3600  # segundos
+
+# Sem isto o Starlette grava em arquivo temporário todo envio maior que 1 MB.
+MultiPartParser.spool_max_size = TAMANHO_MAX + FOLGA_FORMULARIO
+
+
+def origem_permitida(origem: str) -> bool:
+    return not origem or origem.startswith(("chrome-extension://", "extension://"))
 
 
 def processar_pdf(conteudo: bytes, modelo: ModeloJSON | None) -> dict:
@@ -65,10 +77,29 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
     app.state.store = store
     store.expurgar()
 
+    def expurgar_sempre() -> None:
+        while True:
+            time.sleep(INTERVALO_EXPURGO)
+            store.expurgar()
+
+    threading.Thread(target=expurgar_sempre, daemon=True).start()
+
+    @app.middleware("http")
+    async def barrar_antes_de_ler(request: Request, chamar):
+        """Como o envio fica em memória, recusa origem e tamanho antes de ler o corpo."""
+        if not origem_permitida(request.headers.get("origin", "")):
+            return JSONResponse({"detail": "Origem não permitida"}, 403)
+        if request.method == "POST":
+            tamanho = request.headers.get("content-length")
+            if tamanho is None and "transfer-encoding" in request.headers:
+                return JSONResponse({"detail": "Envio sem tamanho declarado"}, 411)
+            if tamanho and int(tamanho) > TAMANHO_MAX + FOLGA_FORMULARIO:
+                return JSONResponse({"detail": "PDF maior que 200 MB"}, 413)
+        return await chamar(request)
+
     def so_extensao(request: Request) -> None:
         """Bloqueia sites abertos no navegador que tentem chamar o serviço local."""
-        origem = request.headers.get("origin", "")
-        if origem and not origem.startswith(("chrome-extension://", "extension://")):
+        if not origem_permitida(request.headers.get("origin", "")):
             raise HTTPException(403, "Origem não permitida")
         if TOKEN and request.headers.get("x-agente-token") != TOKEN:
             raise HTTPException(401, "Token inválido")
@@ -91,6 +122,7 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
 
     @app.get("/processos", dependencies=[Depends(so_extensao)])
     def listar() -> list[dict]:
+        store.expurgar()
         return store.listar()
 
     @app.delete("/processos", dependencies=[Depends(so_extensao)])
@@ -108,6 +140,7 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
 
     @app.get("/processos/{chave:path}", dependencies=[Depends(so_extensao)])
     def buscar(chave: str) -> dict:
+        store.expurgar()
         item = store.buscar(chave)
         if not item:
             raise HTTPException(404, "Processo não encontrado")
@@ -120,7 +153,7 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
         if not item:
             raise HTTPException(404, "Processo não encontrado")
         store.auditar(item["numero_sei"], "validado", resumo)
-        store.apagar(item["id"])
+        store.apagar(item["numero_sei"] or item["id"])  # inclui envios repetidos do mesmo processo
         return {"ok": True}
 
     return app

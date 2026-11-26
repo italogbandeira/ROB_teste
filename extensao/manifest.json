@@ -3,7 +3,7 @@
   "name": "Agente SEI → SICI",
   "version": "0.1.0",
   "description": "Envia o PDF do processo do SEI ao serviço local e preenche o SICI como rascunho. Nada sai da máquina.",
-  "permissions": ["storage", "downloads"],
+  "permissions": ["storage", "downloads", "alarms"],
   "host_permissions": [
     "http://127.0.0.1/*",
     "http://127.0.0.1:8765/*",

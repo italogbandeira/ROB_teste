@@ -19,6 +19,7 @@ class Armazenamento:
         caminho.parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(caminho, check_same_thread=False)
         self._trava = threading.Lock()
+        self._db.execute("PRAGMA secure_delete = ON")  # o que é apagado não fica legível no arquivo
         with self._trava, self._db:
             self._db.executescript(
                 """

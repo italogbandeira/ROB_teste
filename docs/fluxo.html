@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agente SEI → SICI</title>
+<style>
+  :root { --fundo:#f5f7fa; --cartao:#fff; --texto:#1f2933; --suave:#52606d; --linha:#cbd2d9;
+          --azul:#1f6feb; --azul-f:#e8f0fe; --verde:#1b8a6b; --verde-f:#e3f6ee;
+          --ambar:#9c6a00; --ambar-f:#fff6d9; --vermelho:#b42318; --vermelho-f:#fde8e8; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--fundo); color:var(--texto); font:15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  main { max-width:900px; margin:0 auto; padding:28px 16px 40px; }
+  h1 { margin:0; font-size:26px; }
+  .sub { color:var(--suave); margin:4px 0 22px; }
+  .zona { border:2px dashed var(--linha); border-radius:14px; padding:14px; }
+  .zona > h2 { margin:0 0 10px; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--suave); }
+  .maquina { border:2px solid var(--verde); border-radius:18px; padding:14px; background:var(--verde-f); }
+  .maquina > p { margin:0 0 12px; font-weight:600; color:var(--verde); }
+  .maquina .zona { background:var(--fundo); }
+  .passo { background:var(--cartao); border:1px solid var(--linha); border-left:5px solid var(--azul);
+           border-radius:10px; padding:10px 14px; }
+  .passo b { display:block; }
+  .passo span { color:var(--suave); font-size:13.5px; }
+  .passo.ia { border-left-color:#7c3aed; }
+  .passo.pessoa { border-left-color:var(--verde); background:var(--verde-f); }
+  .dupla { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .seta { text-align:center; color:var(--azul); font-size:13px; padding:4px 0; }
+  .seta::after { content:"▼"; display:block; line-height:1; }
+  .cores { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  .cor { border-radius:20px; padding:3px 12px; font-size:13px; font-weight:600; }
+  .g { background:var(--verde-f); color:var(--verde); border:1px solid var(--verde); }
+  .a { background:var(--ambar-f); color:var(--ambar); border:1px solid #e0a800; }
+  .v { background:var(--vermelho-f); color:var(--vermelho); border:1px solid var(--vermelho); }
+  h3 { margin:28px 0 10px; font-size:17px; }
+  .protecoes { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; }
+  .protecoes .passo { border-left-color:var(--verde); }
+  footer { margin-top:24px; font-size:13px; color:var(--suave); }
+  @media (max-width:640px) { .dupla, .protecoes { grid-template-columns:1fr; } }
+  @media print { @page { size:A4; margin:8mm; } body { background:#fff; font-size:11.5px; zoom:.82; }
+                 main { padding:0; } * { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Agente SEI → SICI</h1>
+  <p class="sub">Lê o processo, preenche o rascunho no SICI e o servidor confere e salva.</p>
+
+  <div class="maquina">
+    <p>🔒 Leitura e inteligência artificial rodam no próprio computador. O processo não é enviado a nenhuma empresa ou nuvem.</p>
+
+    <section class="zona">
+      <h2>1 · Navegador (Chrome ou Edge, com a extensão)</h2>
+      <div class="passo"><b>SEI: botão “Ler processo com o agente”</b>
+        <span>Gera o PDF com todos os documentos do processo e entrega ao agente. Não altera nada no processo.</span></div>
+    </section>
+
+    <div class="seta">PDF, só dentro da máquina</div>
+
+    <section class="zona">
+      <h2>2 · Agente local</h2>
+      <div class="passo"><b>Fila</b><span>Um processo por vez.</span></div>
+      <div class="seta"></div>
+      <div class="dupla">
+        <div class="passo"><b>Página com texto</b><span>O texto é lido direto do PDF.</span></div>
+        <div class="passo"><b>Página escaneada ou foto</b><span>Reconhecimento de texto (OCR). Tenta endireitar páginas deitadas.</span></div>
+      </div>
+      <div class="seta"></div>
+      <div class="passo"><b>Separação dos documentos</b>
+        <span>Ofício da PGE, petição, decisão, laudo, prescrição, nota fiscal e outros.</span></div>
+      <div class="seta"></div>
+      <div class="dupla">
+        <div class="passo"><b>Regras fixas</b><span>CPF, CNPJ, número do processo, CID, datas e valores.</span></div>
+        <div class="passo ia"><b>IA local</b><span>Apenas texto livre: nomes, dados médicos e itens da nota fiscal.</span></div>
+      </div>
+      <div class="seta"></div>
+      <div class="passo"><b>Conferência pelo programa</b>
+        <span>Dígitos verificadores, contas da nota, totais por ano e checklist. Cada campo guarda o documento e a página de origem.</span></div>
+    </section>
+
+    <div class="seta">Resultado, buscado pelo número SEI</div>
+
+    <section class="zona">
+      <h2>3 · SICI: botão “Preencher com o agente”</h2>
+      <div class="passo"><b>Preenche o rascunho</b>
+        <div class="cores">
+          <span class="cor g">Verde: conferido</span>
+          <span class="cor a">Amarelo: revisar</span>
+          <span class="cor v">Vermelho: não encaixou na lista</span>
+        </div>
+      </div>
+      <div class="seta"></div>
+      <div class="passo pessoa"><b>👤 O servidor confere, corrige e salva</b>
+        <span>A extensão nunca salva, avança ou assina. Depois, “Já salvei no SICI” apaga os dados do agente.</span></div>
+    </section>
+  </div>
+
+  <h3>Proteção dos dados</h3>
+  <div class="protecoes">
+    <div class="passo"><b>Acesso restrito</b><span>O agente só aceita a própria máquina e recusa chamadas de sites.</span></div>
+    <div class="passo"><b>PDF não é guardado</b><span>O agente lê em memória. A cópia baixada do SEI é apagada após a leitura bem-sucedida.</span></div>
+    <div class="passo"><b>Prazo curto</b><span>Resultados são apagados após a validação ou vencem em 7 dias. A auditoria não guarda nomes nem CPF.</span></div>
+  </div>
+
+  <footer>Protótipo testado com documentos fictícios e telas simuladas. Falta validar no SICI real e com processos reais, com autorização da TI e do encarregado de dados.</footer>
+</main>
+</body>
+</html>

@@ -102,6 +102,9 @@ $("capturar").onchange = (e) => chrome.storage.local.set({ capturarDownloadsSei:
 chrome.storage.local.get({ seiModoTeste: false }).then((c) => ($("modoTeste").checked = c.seiModoTeste));
 $("modoTeste").onchange = (e) => chrome.storage.local.set({ seiModoTeste: e.target.checked });
 
+chrome.storage.local.get({ apagarPdfBaixado: true }).then((c) => ($("apagarPdf").checked = c.apagarPdfBaixado));
+$("apagarPdf").onchange = (e) => chrome.storage.local.set({ apagarPdfBaixado: e.target.checked });
+
 mostrarUltimo();
 atualizar();
 setInterval(atualizar, 3000);
