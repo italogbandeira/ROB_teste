@@ -45,6 +45,12 @@ chrome.runtime.onMessage.addListener((msg, _remetente, responder) => {
         });
       case "enviarPdf":
         return enviarPdf(new Uint8Array(msg.bytes), msg.nome);
+      case "ultimoPdf": {
+        const item = await ultimoPdf();
+        if (!item) throw new Error("Nenhum PDF baixado encontrado. Gere o PDF no SEI primeiro.");
+        if (!msg.enviar) return { nome: nomeDe(item), quando: item.endTime };
+        return enviarItem(item);
+      }
       default:
         throw new Error("Mensagem desconhecida");
     }
@@ -61,19 +67,36 @@ chrome.downloads.onChanged.addListener(async (delta) => {
   if (!c.capturarDownloadsSei) return;
   const [item] = await chrome.downloads.search({ id: delta.id });
   if (!item) return;
-  const endereco = item.finalUrl || item.url;
-  // No SEI o endereço pode ser "controlador.php?acao=...&nome_arquivo=SEI_xxx.pdf": vale o tipo do arquivo
-  const ehPdf = item.mime === "application/pdf" || /\.pdf$/i.test(item.filename) || /\.pdf(\b|$)/i.test(endereco);
-  if (!ehPdf || !/\/sei\//i.test(endereco)) return;
+  if (!ehPdf(item) || !/\/sei\//i.test(item.finalUrl || item.url)) return;
   try {
-    const r = await fetch(item.finalUrl || item.url, { credentials: "include" });
-    const bytes = await r.arrayBuffer();
-    const env = await enviarPdf(bytes, item.filename.split(/[\\/]/).pop());
+    const env = await enviarItem(item);
     avisar("PDF enviado ao agente", `Na fila (posição ${env.posicao}). Abra o SICI quando terminar.`);
   } catch (e) {
     avisar("Não consegui enviar o PDF", e.message + ". Use o botão da extensão para enviar o arquivo.");
   }
 });
+
+// No SEI o endereço pode ser "controlador.php?acao=...&nome_arquivo=SEI_xxx.pdf": vale o tipo do arquivo
+const ehPdf = (item) =>
+  item.mime === "application/pdf" || /\.pdf$/i.test(item.filename) || /\.pdf(\b|$)/i.test(item.finalUrl || item.url);
+function nomeDe(item) {
+  const arquivo = item.filename.split(/[\\/]/).pop();
+  if (/\.pdf$/i.test(arquivo)) return arquivo;
+  const doEndereco = decodeURIComponent((item.finalUrl || item.url).split(/[?#]/)[0].split("/").pop() || "");
+  return /\.pdf$/i.test(doEndereco) ? doEndereco : "processo.pdf";
+}
+
+async function ultimoPdf() {
+  const itens = await chrome.downloads.search({ state: "complete", orderBy: ["-endTime"], limit: 30 });
+  return itens.find((i) => ehPdf(i) && i.exists !== false) || null;
+}
+
+// Baixa de novo pelo mesmo endereço (com a sessão do SEI) e manda ao serviço local.
+async function enviarItem(item) {
+  const r = await fetch(item.finalUrl || item.url, { credentials: "include" });
+  if (!r.ok) throw new Error(`Não consegui ler o PDF (${r.status}). Envie pelo botão "Enviar PDF do processo…"`);
+  return enviarPdf(await r.arrayBuffer(), nomeDe(item));
+}
 
 function avisar(titulo, texto) {
   chrome.action.setBadgeText({ text: "1" });

@@ -7,7 +7,8 @@ async function atualizar() {
   const st = $("status");
   if (!s.ok) {
     st.className = "status erro";
-    st.textContent = "Serviço local desligado. Rode: python -m app (pasta servico).";
+    st.textContent = "Agente desligado. Na pasta ROB, rode .\\iniciar.ps1";
+    $("ultimo").disabled = true;
     return;
   }
   st.className = "status ok";
@@ -25,11 +26,43 @@ async function atualizar() {
     const sit = document.createElement("span");
     sit.className = "sit " + p.situacao;
     sit.textContent = p.situacao.replace("_", " ");
-    li.append(nome, sit);
+    const dir = document.createElement("span");
+    dir.className = "dir";
+    dir.append(sit);
+    if (p.situacao === "pronto" && SICI) {
+      const a = document.createElement("a");
+      a.href = "#";
+      a.textContent = "abrir SICI";
+      a.onclick = () => chrome.tabs.create({ url: SICI });
+      dir.append(a);
+    }
+    li.append(nome, dir);
     fila.append(li);
   }
   if (!fila.children.length) fila.innerHTML = "<li><small>Vazia</small></li>";
 }
+
+// Enquanto não temos acesso ao SICI real, o link abre o SICI simulado.
+const SICI = "http://127.0.0.1:8080/sici-simulado/";
+
+async function mostrarUltimo() {
+  const r = await pedir({ tipo: "ultimoPdf" });
+  $("ultimoNome").textContent = r.ok
+    ? `${r.dados.nome} (baixado ${new Date(r.dados.quando).toLocaleString("pt-BR")})`
+    : r.erro;
+  if (!r.ok) $("ultimo").disabled = true;
+}
+
+$("ultimo").onclick = async () => {
+  $("ultimo").disabled = true;
+  $("status").className = "status";
+  $("status").textContent = "Enviando…";
+  const r = await pedir({ tipo: "ultimoPdf", enviar: true });
+  $("status").className = "status " + (r.ok ? "ok" : "erro");
+  $("status").textContent = r.ok ? `Enviado. Posição na fila: ${r.dados.posicao}. Acompanhe abaixo.` : r.erro;
+  setTimeout(() => ($("ultimo").disabled = false), 3000);
+  setTimeout(atualizar, 1500);
+};
 
 $("enviar").onclick = () => $("arquivo").click();
 $("arquivo").onchange = async (ev) => {
@@ -47,5 +80,6 @@ $("capturar").onchange = (e) => chrome.storage.local.set({ capturarDownloadsSei:
 chrome.storage.local.get({ seiModoTeste: false }).then((c) => ($("modoTeste").checked = c.seiModoTeste));
 $("modoTeste").onchange = (e) => chrome.storage.local.set({ seiModoTeste: e.target.checked });
 
+mostrarUltimo();
 atualizar();
 setInterval(atualizar, 3000);

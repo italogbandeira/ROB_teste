@@ -14,15 +14,23 @@
     .sit.pronto { background: #e3f6e8; } .sit.erro { background: #fde8e8; } .sit.processando { background: #fff4d6; }
     label { display: block; margin-top: 10px; }
     small { color: #616e7c; }
+    .principal { background: #1f6feb; color: #fff; border: 0; border-radius: 6px; width: 100%; padding: 8px; }
+    .principal:disabled { background: #9fb3c8; cursor: default; }
+    li a { font-size: 11px; margin-left: 6px; }
+    .dir { display: flex; align-items: center; }
   </style>
 </head>
 <body>
   <h1>Agente SEI → SICI</h1>
   <div id="status" class="status">Verificando serviço local…</div>
 
-  <button id="enviar">Enviar PDF do processo…</button>
-  <input id="arquivo" type="file" accept="application/pdf" hidden>
-  <div><small>Ou baixe o PDF pelo botão "Gerar Arquivo PDF do Processo" do SEI: ele é enviado sozinho.</small></div>
+  <button id="ultimo" class="principal">Analisar o último PDF baixado</button>
+  <div><small id="ultimoNome">Procurando downloads…</small></div>
+  <div style="margin-top:8px">
+    <button id="enviar">Escolher outro PDF…</button>
+    <input id="arquivo" type="file" accept="application/pdf" hidden>
+  </div>
+  <div><small>PDFs baixados pelo "Gerar Arquivo PDF do Processo" do SEI são enviados sozinhos.</small></div>
 
   <h2 style="font-size:13px;margin:12px 0 0">Fila</h2>
   <ul id="fila"><li><small>Vazia</small></li></ul>
