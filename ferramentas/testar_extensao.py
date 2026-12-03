@@ -1,7 +1,7 @@
 """Teste ponta a ponta da extensão no SEI simulado, com download de verdade.
 
 Abre o Chromium do Playwright com a extensão carregada, entra no SEI simulado, clica em
-"Ler processo com o agente" e confere se o PDF do processo chegou ao serviço local.
+"Gerar PDF do processo" (com o envio automático ligado) e confere se o PDF chegou ao serviço local.
 
 Antes, deixe rodando (cada um num terminal):
     cd servico; python -m app
@@ -50,8 +50,8 @@ def main() -> int:
             perfil, channel="chromium", headless=True,
             args=[f"--disable-extensions-except={EXT}", f"--load-extension={EXT}"],
         )
-        if not ctx.service_workers:
-            ctx.wait_for_event("serviceworker", timeout=10000)
+        sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker", timeout=10000)
+        sw.evaluate("chrome.storage.local.set({capturarDownloadsSei: true})")
         pg = ctx.new_page()
         pg.goto(SEI)
         pg.wait_for_selector("#agente-barra button", timeout=10000)

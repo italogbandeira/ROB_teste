@@ -13,19 +13,22 @@ import uuid
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, Field
 from starlette.formparsers import MultiPartParser
 
-from . import classificador, pdf
+from . import classificador, filtro, pdf, perguntar
 from .armazenamento import Armazenamento
 from .extrator import extrair
 from .llm import ModeloJSON, Ollama
+from .modelos import Ignorado, Marcador
 
 PASTA_DADOS = Path(os.environ.get("AGENTE_DADOS", Path.home() / ".agente-sei-sici"))
 TOKEN = os.environ.get("AGENTE_TOKEN", "")  # mesmo valor configurado na extensão
 TAMANHO_MAX = 200 * 1024 * 1024
 FOLGA_FORMULARIO = 1024 * 1024  # cabeçalhos do multipart em volta do PDF
 INTERVALO_EXPURGO = 3600  # segundos
+MAX_TEXTOS = 20  # processos com o texto das páginas na memória, para o chat
 
 # Sem isto o Starlette grava em arquivo temporário todo envio maior que 1 MB.
 MultiPartParser.spool_max_size = TAMANHO_MAX + FOLGA_FORMULARIO
@@ -35,17 +38,36 @@ def origem_permitida(origem: str) -> bool:
     return not origem or origem.startswith(("chrome-extension://", "extension://"))
 
 
-def processar_pdf(conteudo: bytes, modelo: ModeloJSON | None) -> dict:
-    paginas = pdf.ler_paginas(conteudo)
+class Pergunta(BaseModel):
+    pergunta: str = Field(min_length=1, max_length=500)
+    pergunta_anterior: str = Field("", max_length=500)
+    resposta_anterior: str = Field("", max_length=4000)
+
+
+def ler(conteudo: bytes, tudo: bool = False) -> tuple[list, list[dict]]:
+    """Páginas lidas e documentos deixados de fora (com `tudo`, nenhum fica de fora)."""
+    fora = [] if tudo else filtro.ignorados(conteudo)
+    return pdf.ler_paginas(conteudo, {n for d in fora for n in d["paginas"]}), fora
+
+
+def processar_pdf(conteudo: bytes, modelo: ModeloJSON | None, lido: tuple[list, list[dict]] | None = None) -> dict:
+    paginas, fora = lido or ler(conteudo)
     docs = classificador.separar(paginas, pdf.sumario(conteudo))
-    return extrair(docs, modelo).model_dump(mode="json")
+    resultado = extrair(docs, modelo, pdf.numero_do_carimbo(conteudo))
+    resultado.indice = [Marcador(titulo=t, inicio=p) for t, p in pdf.documentos_do_indice(conteudo)]
+    if fora:
+        total = sum(len(d["paginas"]) for d in fora)
+        nomes = "; ".join(d["titulo"] for d in fora)
+        resultado.ignorados = [Ignorado(**d) for d in fora]
+        resultado.avisos.append(f"Não analisados ({len(fora)} documento(s), {total} página(s)): {nomes}")
+    return resultado.model_dump(mode="json")
 
 
 def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | None = None,
               usar_ollama: bool = True) -> FastAPI:
     app = FastAPI(title="Agente SEI → SICI", docs_url=None, redoc_url=None, openapi_url=None)
     store = armazenamento or Armazenamento(PASTA_DADOS / "agente.db")
-    fila: "queue.Queue[tuple[str, bytes]]" = queue.Queue()
+    fila: "queue.Queue[tuple[str, bytes, bool]]" = queue.Queue()
 
     def obter_modelo() -> ModeloJSON | None:
         if modelo is not None:
@@ -55,32 +77,52 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
         o = Ollama()
         return o if o.disponivel() else None
 
+    # texto das páginas, para o chat: só na memória, some ao desligar o agente
+    textos: dict[str, list] = {}
+
+    def esquecer_textos() -> None:
+        """Descarta o texto do que já foi validado, limpo ou venceu."""
+        vivos = {p["id"] for p in store.listar()}
+        for id_ in list(textos):
+            if id_ not in vivos:
+                textos.pop(id_, None)
+
+    def expurgar() -> None:
+        store.expurgar()
+        esquecer_textos()
+
     def trabalhador() -> None:
         # um processo por vez: OCR e modelo já usam todos os núcleos
         while True:
-            id_, conteudo = fila.get()
+            id_, conteudo, tudo = fila.get()
             try:
                 if not store.buscar(id_):  # apagado pelo "Limpar fila e histórico"
                     continue
                 store.atualizar(id_, "processando")
-                resultado = processar_pdf(conteudo, obter_modelo())
+                lido = ler(conteudo, tudo)
+                resultado = processar_pdf(conteudo, obter_modelo(), lido)
+                textos[id_] = lido[0]
+                while len(textos) > MAX_TEXTOS:
+                    textos.pop(next(iter(textos)))
                 store.atualizar(id_, "pronto", numero_sei=resultado["numero_sei"], resultado=resultado)
                 store.auditar(resultado["numero_sei"], "extraido", {"documentos": len(resultado["documentos"])})
             except Exception as e:  # noqa: BLE001 - registrar qualquer falha e seguir a fila
                 store.atualizar(id_, "erro", erro=type(e).__name__ + ": " + str(e)[:300])
             finally:
+                esquecer_textos()
                 del conteudo
                 fila.task_done()
 
     threading.Thread(target=trabalhador, daemon=True).start()
     app.state.fila = fila
     app.state.store = store
+    app.state.textos = textos
     store.expurgar()
 
     def expurgar_sempre() -> None:
         while True:
             time.sleep(INTERVALO_EXPURGO)
-            store.expurgar()
+            expurgar()
 
     threading.Thread(target=expurgar_sempre, daemon=True).start()
 
@@ -109,7 +151,7 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
         return {"ok": True, "modelo_disponivel": obter_modelo() is not None, "na_fila": fila.qsize()}
 
     @app.post("/processos", status_code=202, dependencies=[Depends(so_extensao)])
-    async def enviar(arquivo: UploadFile = File(...)) -> dict:
+    async def enviar(arquivo: UploadFile = File(...), tudo: bool = False) -> dict:
         conteudo = await arquivo.read(TAMANHO_MAX + 1)
         if len(conteudo) > TAMANHO_MAX:
             raise HTTPException(413, "PDF maior que 200 MB")
@@ -117,12 +159,12 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
             raise HTTPException(415, "O arquivo não é um PDF")
         id_ = uuid.uuid4().hex
         store.criar(id_)
-        fila.put((id_, conteudo))
+        fila.put((id_, conteudo, tudo))
         return {"id": id_, "situacao": "na_fila", "posicao": fila.qsize()}
 
     @app.get("/processos", dependencies=[Depends(so_extensao)])
     def listar() -> list[dict]:
-        store.expurgar()
+        expurgar()
         return store.listar()
 
     @app.delete("/processos", dependencies=[Depends(so_extensao)])
@@ -135,12 +177,13 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
             except queue.Empty:
                 break
         apagados = store.apagar_tudo()
+        textos.clear()
         store.auditar(None, "limpeza", {"apagados": apagados})
         return {"ok": True, "apagados": apagados}
 
     @app.get("/processos/{chave:path}", dependencies=[Depends(so_extensao)])
     def buscar(chave: str) -> dict:
-        store.expurgar()
+        expurgar()
         item = store.buscar(chave)
         if not item:
             raise HTTPException(404, "Processo não encontrado")
@@ -154,7 +197,37 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
             raise HTTPException(404, "Processo não encontrado")
         store.auditar(item["numero_sei"], "validado", resumo)
         store.apagar(item["numero_sei"] or item["id"])  # inclui envios repetidos do mesmo processo
+        esquecer_textos()
         return {"ok": True}
+
+    @app.post("/processos/{chave:path}/perguntar", dependencies=[Depends(so_extensao)])
+    def conversar(chave: str, p: Pergunta) -> StreamingResponse:
+        """Chat sobre um processo já lido. Pergunta e resposta não são gravadas."""
+        expurgar()
+        item = store.buscar(chave)
+        if not item:
+            raise HTTPException(404, "Processo não encontrado")
+        paginas = textos.get(item["id"])
+        if not paginas:
+            raise HTTPException(409, "O texto deste processo não está na memória. Espere ficar pronto "
+                                     "ou envie o PDF de novo.")
+        o = Ollama()
+        if not o.disponivel():
+            raise HTTPException(503, "O Ollama não respondeu")
+        usadas = perguntar.escolher_paginas(paginas, p.pergunta, anterior=p.pergunta_anterior)
+        anterior = []
+        if p.pergunta_anterior:
+            anterior = [{"role": "user", "content": p.pergunta_anterior},
+                        {"role": "assistant", "content": p.resposta_anterior[:1500]}]
+
+        def pedacos():
+            try:
+                yield from perguntar.gerar_resposta(o, usadas, p.pergunta, anterior)
+            except Exception:  # noqa: BLE001 - sem detalhes: o erro pode citar o texto
+                yield "\n[Falha ao falar com o modelo]"
+
+        cabecalho = {"X-Paginas": ",".join(str(x.numero) for x in usadas), "X-Total-Paginas": str(len(paginas))}
+        return StreamingResponse(pedacos(), media_type="text/plain; charset=utf-8", headers=cabecalho)
 
     return app
 

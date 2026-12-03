@@ -11,6 +11,7 @@ import re
 from collections import defaultdict
 from typing import Any
 
+from . import cruzamento, secretaria
 from . import validadores as v
 from .classificador import CHECKLIST, DocumentoSeparado
 from .llm import ErroModelo, ModeloJSON
@@ -23,7 +24,7 @@ RE_CPF = re.compile(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b")
 RE_CNJ = re.compile(r"\b\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}\b")
 RE_SEI = re.compile(r"\b\d{10}\.\d{6}/\d{4}-\d{2}\b")
 RE_DATA = re.compile(r"\b\d{2}/\d{2}/\d{4}\b")
-RE_CID = re.compile(r"\bCID(?:-?10)?\s*[:\-]?\s*([A-Z]\d{2}(?:\.\d)?)\b", re.I)
+RE_CID = re.compile(r"\bCID(?:\s*[-:]?\s*10)?\s*[:\-]?\s*([A-Z]\d{2}(?:\.\d)?)\b", re.I)
 RE_CRM = re.compile(r"\bCRM\s*[-/]?\s*(?:[A-Z]{2})?\s*[-/:]?\s*(?:n[ºo°.]*\s*)?(\d{3,7})\b", re.I)
 RE_CHAVE = re.compile(r"((?:\d{4}\s?){10}\d{4})")
 RE_TOTAL_NF = re.compile(r"VALOR\s+TOTAL\s+DA\s+NOTA\s*[:\n ]*\s*(?:R\$\s*)?(\d[\d. ]*,\s?\d{2})", re.I)
@@ -151,7 +152,8 @@ def _perguntar(modelo: ModeloJSON | None, instrucao: str, texto: str, esquema: d
 
 # ---------- extração ----------
 
-def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None) -> Resultado:
+def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
+            carimbo: tuple[str, int] | None = None) -> Resultado:
     avisos: list[str] = []
     if modelo is None:
         avisos.append("Modelo local indisponível: nomes e itens da NF não foram extraídos.")
@@ -159,8 +161,13 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None) -> Resulta
     cand: dict[str, list[Campo]] = defaultdict(list)
     produtos: list[Produto] = []
     numero_sei: str | None = None
+    if carimbo:  # nº do carimbo do rodapé: vale mais que qualquer número citado no texto
+        numero_sei = carimbo[0]
+        cand["numero_sei"].append(Campo(valor=numero_sei, situacao=Situacao.CONFERIDO,
+                                        origem=Origem(documento="carimbo_sei", pagina=carimbo[1])))
     docs_partes: list[DocumentoSeparado] = []
     docs_medico: list[tuple[DocumentoSeparado, str]] = []
+    notas: list[cruzamento.Nota] = []
 
     for doc in docs:
         texto = doc.texto
@@ -204,12 +211,16 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None) -> Resulta
                 docs_medico.append((doc, m.group(1)))
 
         if doc.tipo == "nota_fiscal":
-            produtos.extend(_produtos_nf(doc, modelo, avisos))
+            itens = _produtos_nf(doc, modelo, avisos)
+            produtos.extend(itens)
+            notas.append(cruzamento.Nota(doc.paginas[0].numero, itens, _total_da_nota(doc.texto)))
 
     # O modelo é lento na CPU (~25 s por chamada): pergunta UMA vez no melhor documento e
     # confirma por busca de texto nos demais, o que é instantâneo.
     _partes(docs_partes, docs, modelo, cand, avisos)
     _medico(docs_medico, modelo, cand, avisos)
+    _no_processo_inteiro(docs, cand)
+    avisos.extend(cruzamento.cruzar(notas, docs))  # antes da consolidação dos valores
 
     triagem = Triagem(
         cpf_autor=_escolher(cand["cpf_autor"], "CPF"),
@@ -223,7 +234,10 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None) -> Resulta
     )
     farm = Farmaceutico(cid=_escolher(cand["cid"], "CID"), crm=_escolher(cand["crm"], "CRM"), produtos=produtos)
 
+    destino = secretaria.sugerir(farm.cid)
+
     return Resultado(
+        secretaria=destino,
         numero_sei=numero_sei,
         documentos=[Documento(tipo=d.tipo, paginas=[p.numero for p in d.paginas], ocr=d.ocr) for d in docs],
         triagem=triagem,
@@ -257,6 +271,34 @@ def _partes(docs_partes: list[DocumentoSeparado], todos: list[DocumentoSeparado]
         return
 
 
+def _no_processo_inteiro(docs: list[DocumentoSeparado], cand: dict[str, list[Campo]]) -> None:
+    """Campo de formato fixo que não estava no documento esperado (nome não reconhecido, anexo
+    misturado...): procura em todas as páginas. Vai sempre como "revisar", porque pode ser de outra pessoa."""
+    buscas = [
+        ("cpf_autor", RE_CPF, 0, v.cpf_valido, v.formatar_cpf),
+        ("numero_processo_judicial", RE_CNJ, 0, v.cnj_valido, str),
+        ("cid", RE_CID, 1, v.cid_valido, str.upper),
+        ("crm", RE_CRM, 1, lambda _n: True, str),
+    ]
+    for chave, regex, grupo, valido, formatar in buscas:
+        if any(c.valor for c in cand[chave]):
+            continue
+        achados: dict[str, list[tuple[DocumentoSeparado, str]]] = defaultdict(list)
+        for doc in docs:
+            for m in regex.finditer(doc.texto):
+                bruto = m.group(grupo)
+                if valido(bruto.upper()):
+                    achados[formatar(bruto)].append((doc, bruto))
+        if not achados:
+            continue
+        valor = max(achados, key=lambda x: len(achados[x]))
+        motivo = "Achado fora dos documentos esperados: confira se é o dado certo"
+        if len(achados) > 1:
+            motivo += f" (há {len(achados)} valores diferentes no processo)"
+        doc, trecho = achados[valor][0]
+        cand[chave] = [_campo(valor, doc, trecho, ok=False, motivo=motivo)]
+
+
 def _medico(docs_medico: list[tuple[DocumentoSeparado, str]], modelo: ModeloJSON | None,
             cand: dict[str, list[Campo]], avisos: list[str]) -> None:
     if not docs_medico:
@@ -274,13 +316,17 @@ def _medico(docs_medico: list[tuple[DocumentoSeparado, str]], modelo: ModeloJSON
     cand["crm"].append(_campo(valor, doc, numero, ok=ok, motivo=motivo))
 
 
+def _total_da_nota(texto: str) -> float | None:
+    m = RE_TOTAL_NF.search(texto) or RE_TOTAL_CUPOM.search(texto)
+    return v.ler_valor(m.group(1)) if m else None
+
+
 def _produtos_nf(doc: DocumentoSeparado, modelo: ModeloJSON | None, avisos: list[str]) -> list[Produto]:
     texto = doc.texto
     # DANFE tem "DATA DA EMISSÃO"; cupom fiscal só tem a data solta (ex. "20/04/2018 14:32:07")
     m_data = RE_EMISSAO.search(texto) or RE_DATA_HORA.search(texto) or RE_DATA.search(texto)
     data = m_data.group(1) if m_data and m_data.groups() else (m_data.group(0) if m_data else None)
-    m_total = RE_TOTAL_NF.search(texto) or RE_TOTAL_CUPOM.search(texto)
-    total_nf = v.ler_valor(m_total.group(1)) if m_total else None
+    total_nf = _total_da_nota(texto)
     m_chave = RE_CHAVE.search(texto)
     if m_chave and not v.chave_nfe_valida(m_chave.group(1)):
         avisos.append(f"Chave de acesso da NF (pág. {doc.paginas[0].numero}) com dígito inválido: conferir leitura")

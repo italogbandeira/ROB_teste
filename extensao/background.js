@@ -1,7 +1,7 @@
 // Única parte da extensão que fala com o serviço local (127.0.0.1).
 // Os scripts das páginas pedem por mensagem; assim o SICI e o SEI nunca acessam o serviço direto.
 
-const PADRAO = { servico: "http://127.0.0.1:8765", token: "", capturarDownloadsSei: true, apagarPdfBaixado: true };
+const PADRAO = { servico: "http://127.0.0.1:8765", token: "", capturarDownloadsSei: false, apagarPdfBaixado: true };
 
 async function config() {
   const c = await chrome.storage.local.get(PADRAO);
@@ -25,7 +25,8 @@ async function chamar(caminho, opcoes = {}) {
 async function enviarPdf(bytes, nome) {
   const form = new FormData();
   form.append("arquivo", new Blob([bytes], { type: "application/pdf" }), nome || "processo.pdf");
-  return chamar("/processos", { method: "POST", body: form });
+  const { lerTudo } = await chrome.storage.local.get({ lerTudo: false });
+  return chamar("/processos" + (lerTudo ? "?tudo=1" : ""), { method: "POST", body: form });
 }
 
 chrome.runtime.onMessage.addListener((msg, _remetente, responder) => {
@@ -53,8 +54,15 @@ chrome.runtime.onMessage.addListener((msg, _remetente, responder) => {
         await apagarBaixadosLidos();
         return r;
       }
-      case "enviarPdf":
-        return enviarPdf(new Uint8Array(msg.bytes), msg.nome);
+      case "anotarEscolhido": {
+        // arquivo escolhido à mão: se for um PDF baixado do SEI, também é apagado depois da leitura
+        const itens = await chrome.downloads.search({ state: "complete", orderBy: ["-endTime"], limit: 100 });
+        const item = itens.find(
+          (i) => nomeDe(i) === msg.nome && i.fileSize === msg.tamanho && /\/sei\//i.test(i.finalUrl || i.url)
+        );
+        if (item) await anotarBaixado(msg.id, item.id);
+        return { anotado: Boolean(item) };
+      }
       case "ultimoPdf": {
         const item = await ultimoPdf();
         if (!item) throw new Error("Nenhum PDF baixado encontrado. Gere o PDF no SEI primeiro.");
@@ -80,6 +88,7 @@ chrome.downloads.onChanged.addListener(async (delta) => {
   if (!ehPdf(item) || !/\/sei\//i.test(item.finalUrl || item.url)) return;
   try {
     const env = await enviarItem(item);
+    await chrome.storage.session.set({ painelId: env.id }); // o painel lateral, se aberto, passa a mostrar este
     avisar("PDF enviado ao agente", `Na fila (posição ${env.posicao}). Abra o SICI quando terminar.`);
   } catch (e) {
     avisar("Não consegui enviar o PDF", e.message + ". Use o botão da extensão para enviar o arquivo.");

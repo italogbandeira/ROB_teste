@@ -47,6 +47,24 @@ PADROES: list[tuple[str, list[str]]] = [
 ]
 
 
+# Nomes de documento na árvore do SEI são curtos: aceitam termos que, no meio de um texto, não bastariam.
+PADROES_DE_NOME: list[tuple[str, str]] = [
+    ("nota_fiscal", r"nota fiscal|\bdanfe\b|\bnf-?e?\b|cupom"),
+    ("prescricao", r"\breceita\b|\bprescri"),
+    ("documentos_pessoais", r"documentos? pesso|identidade|\brg\b|\bcpf\b|residencia"),
+]
+
+
+def tipo_do_nome(titulo: str) -> str | None:
+    nome = _normalizar(titulo).replace("_", " ")
+    if re.search(r"despacho|\boficio\b", nome):  # citam outros documentos no nome
+        return tipo_do_texto(titulo)
+    # "Comprovante de gastos (nota fiscal)" é nota fiscal: é dela que saem produtos e valores
+    if re.search(PADROES_DE_NOME[0][1], nome) and not re.search(r"decis|sentenca|peticao", nome):
+        return "nota_fiscal"
+    return tipo_do_texto(titulo) or next((t for t, p in PADROES_DE_NOME if re.search(p, nome)), None)
+
+
 def _normalizar(texto: str) -> str:
     texto = unicodedata.normalize("NFKD", texto.lower())
     return "".join(c for c in texto if not unicodedata.combining(c))
@@ -79,9 +97,22 @@ class DocumentoSeparado:
 
 
 def separar(paginas: list[Pagina], marcadores: list[tuple[str, int]] | None = None) -> list[DocumentoSeparado]:
+    texto_da_pagina = {p.numero: p.texto for p in paginas}
     inicio_tipo: dict[int, str] = {}
     for titulo, pagina in marcadores or []:
-        inicio_tipo[pagina] = tipo_do_texto(titulo) or "outro"
+        tipo = tipo_do_nome(titulo)
+        if tipo is None and not re.search(r"despacho|\boficio\b", _normalizar(titulo)):
+            # nome que não diz o tipo: olha o começo do conteúdo. Com nome genérico ("Anexo (123)")
+            # vale qualquer tipo; nos demais, só uma nota fiscal, que não se confunde
+            do_conteudo = tipo_do_texto(texto_da_pagina.get(pagina, ""))
+            if do_conteudo == "nota_fiscal" or re.search(r"anexo|documento|arquivo|digitaliza", _normalizar(titulo)):
+                tipo = do_conteudo
+        # o ofício da PGE entra na árvore como "GOVPE - Ofício N": só o conteúdo diz de quem é
+        if tipo is None and re.search(r"\boficio\b", _normalizar(titulo)):
+            corpo = _normalizar(texto_da_pagina.get(pagina, ""))
+            if re.search(r"procuradoria[ -]+geral do estado|\bpge\b", corpo) and "ressarc" in corpo:
+                tipo = "oficio_pge"
+        inicio_tipo[pagina] = tipo or "outro"
 
     docs: list[DocumentoSeparado] = []
     for pagina in paginas:

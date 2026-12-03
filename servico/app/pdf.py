@@ -10,6 +10,9 @@ import pymupdf as fitz
 
 MIN_CARACTERES_TEXTO = 40  # abaixo disso a página é tratada como imagem
 DPI_OCR = 300
+FAIXA_RODAPE = 0.93      # abaixo disso fica o carimbo do SEI ("... SEI nº / pg. N")
+IMAGEM_GRANDE = 0.20     # fração da página: card, foto ou comprovante colado
+TEXTO_DE_SOBRA = 600     # com imagem grande e menos texto que isso, lê a imagem também
 
 
 class ErroOCR(RuntimeError):
@@ -89,16 +92,60 @@ def _ocr(pagina: "fitz.Page") -> str:
     return melhor
 
 
-def ler_paginas(pdf: bytes) -> list[Pagina]:
+def _texto_sem_rodape(pagina: "fitz.Page") -> str:
+    """O SEI carimba todo documento no rodapé, até os escaneados: isso não é o conteúdo da página."""
+    limite = pagina.rect.height * FAIXA_RODAPE
+    return "".join(b[4] for b in pagina.get_text("blocks") if b[6] == 0 and b[1] < limite).strip()
+
+
+def _fracao_imagem(pagina: "fitz.Page") -> float:
+    area = sum((fitz.Rect(i["bbox"]) & pagina.rect).get_area() for i in pagina.get_image_info())
+    return min(area / pagina.rect.get_area(), 1.0)
+
+
+def ler_paginas(pdf: bytes, pular: set[int] | frozenset = frozenset()) -> list[Pagina]:
+    """`pular`: páginas de documentos dispensáveis; ficam fora, sem gastar OCR."""
     paginas: list[Pagina] = []
     with fitz.open(stream=pdf, filetype="pdf") as doc:
         for i, pagina in enumerate(doc, start=1):
+            if i in pular:
+                continue
             texto = pagina.get_text("text") or ""
-            if len(texto.strip()) >= MIN_CARACTERES_TEXTO:
-                paginas.append(Pagina(i, texto, ocr=False))
-            else:
+            conteudo = _texto_sem_rodape(pagina)
+            imagem = _fracao_imagem(pagina)
+            sem_texto = len(conteudo) < MIN_CARACTERES_TEXTO
+            if sem_texto and (imagem > 0.01 or len(texto.strip()) < MIN_CARACTERES_TEXTO):
+                # página escaneada: o OCR já enxerga o carimbo junto
                 paginas.append(Pagina(i, _ocr(pagina), ocr=True))
+            elif imagem >= IMAGEM_GRANDE and len(conteudo) < TEXTO_DE_SOBRA:
+                paginas.append(Pagina(i, texto + "\n" + _ocr(pagina), ocr=True))
+            else:
+                paginas.append(Pagina(i, texto, ocr=False))
     return paginas
+
+
+_CARIMBO = re.compile(r"SEI\s+(\d{10}\.\d{6}/\d{4}-\d{2})\s*/\s*pg", re.I)
+
+
+def numero_do_carimbo(pdf: bytes) -> tuple[str, int] | None:
+    """(nº do processo, página) pelo carimbo do rodapé. Documentos citam outros processos; o carimbo, não."""
+    achados: dict[str, list[int]] = {}
+    with fitz.open(stream=pdf, filetype="pdf") as doc:
+        for i, pagina in enumerate(doc, start=1):
+            limite = pagina.rect.height * FAIXA_RODAPE
+            rodape = " ".join(b[4] for b in pagina.get_text("blocks") if b[6] == 0 and b[1] >= limite)
+            if m := _CARIMBO.search(rodape):
+                achados.setdefault(m.group(1), []).append(i)
+    if not achados:
+        return None
+    numero = max(achados, key=lambda n: len(achados[n]))
+    return numero, achados[numero][0]
+
+
+def documentos_do_indice(pdf: bytes) -> list[tuple[str, int]]:
+    """(nome, primeira página) dos documentos: só o primeiro nível do índice do SEI."""
+    with fitz.open(stream=pdf, filetype="pdf") as doc:
+        return sorted(((t, p) for nivel, t, p in doc.get_toc() if nivel == 1 and p >= 1), key=lambda x: x[1])
 
 
 def sumario(pdf: bytes) -> list[tuple[str, int]]:

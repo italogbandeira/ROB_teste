@@ -1,6 +1,6 @@
-// No SEI: botão "Ler processo com o agente" que gera o PDF do processo inteiro.
+// No SEI: botão "Gerar PDF do processo". Só gera o arquivo; quem manda ao agente é o usuário.
 // Faz só o que o servidor faria: abre "Gerar Arquivo PDF do Processo", marca todos os documentos
-// e clica em "Gerar". O download é capturado pelo background.js e enviado ao serviço local.
+// e clica em "Gerar". (Com a opção de envio automático ligada, o background.js envia o download.)
 // Não altera nada no processo: não assina, não envia, não tramita.
 (() => {
   if (window.top !== window) return; // só no quadro principal
@@ -104,7 +104,13 @@
     if (!n) return mostrar('Não consegui escolher os documentos. Marque "Todos os documentos disponíveis" e clique em Gerar.', "erro");
     mostrar(`Gerando o PDF com ${n === "todos" ? "todos os" : n} documentos… O SEI pode demorar em processos grandes.`);
     alvo.botao.click();
-    mostrar("PDF solicitado. Quando o download terminar, a extensão envia ao agente (veja a fila no ícone).", "ok");
+    const { capturarDownloadsSei } = await chrome.storage.local.get({ capturarDownloadsSei: false });
+    mostrar(
+      capturarDownloadsSei
+        ? "PDF solicitado. Quando o download terminar, a extensão envia ao agente (veja a fila no ícone)."
+        : 'PDF solicitado. Quando o download terminar, clique no ícone da extensão e em "Enviar PDF ao agente".',
+      "ok"
+    );
   }
 
   function mostrar(texto, tipo = "info") {
@@ -120,11 +126,11 @@
     barra.id = "agente-barra";
     const botao = document.createElement("button");
     botao.type = "button";
-    botao.textContent = "Ler processo com o agente";
+    botao.textContent = "Gerar PDF do processo";
     botao.onclick = () => lerProcesso().catch((e) => mostrar(e.message, "erro"));
     const msg = document.createElement("span");
     msg.className = "agente-msg";
-    msg.textContent = "Gera o PDF do processo e manda para o agente na sua máquina.";
+    msg.textContent = "Junta todos os documentos num PDF e baixa. Depois envie pela extensão.";
     barra.append(botao, msg);
     document.body.append(barra);
   }

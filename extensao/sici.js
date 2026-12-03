@@ -135,10 +135,11 @@
     await preencherProdutos(res.farmaceutico.produtos || [], c);
 
     const avisos = (res.avisos || []).length ? ` Avisos: ${res.avisos.join(" | ")}` : "";
+    const destino = res.secretaria?.valor ? ` Destino no MS: ${res.secretaria.valor}. ${res.secretaria.motivo}.` : "";
     mostrar(
       `Preenchido: ${c.conferidos} conferidos (verde), ${c.revisar} para revisar (amarelo)` +
         (c.falhou ? `, ${c.falhou} não encaixaram (vermelho)` : "") +
-        `. Passe o mouse sobre um campo para ver a origem. Confira e salve você mesmo.${avisos}`,
+        `. Passe o mouse sobre um campo para ver a origem. Confira e salve você mesmo.${destino}${avisos}`,
       c.falhou ? "erro" : "ok"
     );
     ultimo = { sei, ...c };

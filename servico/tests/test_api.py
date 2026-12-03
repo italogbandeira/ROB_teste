@@ -97,6 +97,24 @@ def test_pdf_grande_fica_na_memoria(cliente, monkeypatch):
     assert r.status_code == 415
 
 
+def test_chat_sobre_processo_lido(cliente, pdf_digital, caso, monkeypatch):
+    from app import perguntar
+
+    monkeypatch.setattr(Ollama, "disponivel", lambda self: True)
+    monkeypatch.setattr(perguntar, "gerar_resposta", lambda m, paginas, q, ant: iter(["CID ", "C71 (pág. 5)"]))
+    c, app = cliente
+    r = c.post("/processos", headers=EXT, files={"arquivo": ("p.pdf", pdf_digital, "application/pdf")})
+    esperar(c, r.json()["id"])
+    url = f"/processos/{caso.numero_sei}/perguntar"
+    assert c.post(url, headers={"origin": "https://site.com"}, json={"pergunta": "CID?"}).status_code == 403
+    r = c.post(url, headers=EXT, json={"pergunta": "Qual o CID?"})
+    assert r.status_code == 200 and r.text == "CID C71 (pág. 5)" and r.headers["x-paginas"].startswith("1,2")
+    # validar apaga também o texto da memória
+    c.post(f"/processos/{caso.numero_sei}/validado", headers=EXT, json={})
+    assert app.state.textos == {}
+    assert c.post(url, headers=EXT, json={"pergunta": "CID?"}).status_code == 404
+
+
 def test_ollama_so_local():
     with pytest.raises(ValueError):
         Ollama(url="http://10.0.0.5:11434")

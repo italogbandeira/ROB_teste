@@ -75,3 +75,29 @@ def test_pagina_deitada_e_endireitada(pdf_escaneado, caso):
     assert pdf.qualidade(paginas[0].texto) >= pdf.QUALIDADE_MINIMA
     assert classificador.separar(paginas)[0].tipo == "nota_fiscal"
     assert "CHAVE DE ACESSO" in paginas[0].texto.upper()
+
+
+def test_imagem_com_carimbo_do_sei_passa_pelo_ocr():
+    """No SEI real o rodapé é texto, mesmo em página que é só uma imagem."""
+    import shutil
+
+    import pymupdf
+
+    from app.pdf import ler_paginas
+
+    if not shutil.which("tesseract"):
+        pytest.skip("Tesseract não instalado")
+    origem = pymupdf.open()
+    folha = origem.new_page()
+    folha.insert_text((60, 120), "COMPROVANTE DE PAGAMENTO", fontsize=22)
+    folha.insert_text((60, 170), "Valor pago pela farmacia ficticia", fontsize=16)
+    png = folha.get_pixmap(dpi=200).tobytes("png")
+
+    doc = pymupdf.open()
+    pagina = doc.new_page()
+    pagina.insert_image(pymupdf.Rect(30, 30, 560, 500), stream=png)
+    pagina.insert_text((40, pagina.rect.height - 20), "Anexo (95911986)   SEI 3100000000.000000/2026-00 / pg. 1", fontsize=8)
+
+    [lida] = ler_paginas(doc.tobytes())
+    assert lida.ocr
+    assert "COMPROVANTE" in lida.texto.upper()

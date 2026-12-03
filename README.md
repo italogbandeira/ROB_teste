@@ -9,12 +9,19 @@ rascunho**; quem salva no SICI é sempre o servidor, depois de conferir.
 
 1. A extensão (em construção) gera o PDF do processo no SEI e envia para o serviço local.
 2. O serviço (`servico/`) lê o texto das páginas digitais e faz OCR (Tesseract) nas escaneadas.
+   Quando o PDF tem índice (o do SEI tem), defesas, recursos, procurações e certidões de intimação
+   não são lidos (`servico/app/filtro.py`); o resultado lista o que ficou de fora.
 3. Separa os documentos (petição, liminar, SISBAJUD, ofício PGE, laudo, prescrição, nota fiscal...).
 4. Campos com formato fixo (CPF, nº CNJ, nº SEI, datas, CID, CRM, chave da NF) saem por regra e são
    conferidos por código (dígitos verificadores, datas válidas, soma da NF).
 5. O modelo local só lê texto livre: nomes e itens da nota fiscal. O que ele lê e nenhuma regra
    confirma vai marcado como **revisar**.
-6. Totais por ano são calculados por código, nunca pelo modelo.
+6. Totais por ano são calculados por código, nunca pelo modelo. O valor de cada nota é cruzado com o
+   comprovante de depósito e o SISBAJUD (`servico/app/cruzamento.py`): mesmo valor até os centavos
+   confirma; diferença vira aviso e "revisar".
+7. A secretaria de destino é regra do programa (`servico/app/secretaria.py`): oncológico e
+   oftalmológico vão para a SAES, o resto para a SECTICS. A categoria é sugerida pelo CID e
+   sempre precisa ser confirmada.
 
 Cada campo volta com `valor`, `situacao` (`conferido`, `revisar`, `vazio`), `origem`
 (documento e página) e `motivo`.
@@ -69,11 +76,14 @@ Configuração por variável de ambiente (opcional):
    e escolha a pasta `extensao`.
 2. Com o serviço ligado (`python -m app`), clique no ícone da extensão: ele mostra se o serviço e o
    modelo estão prontos e a fila de processos.
-3. **Enviar o processo:** com o processo aberto no SEI, clique em **Ler processo com o agente** (barra
-   no canto inferior esquerdo). A extensão abre "Gerar Arquivo PDF do Processo", marca todos os
-   documentos e clica em **Gerar**; quando o download termina, envia o PDF ao serviço local. Também
-   funciona se você mesmo baixar o PDF pelo SEI, ou usar **Enviar PDF do processo…** no ícone.
-4. **Preencher:** abra o ressarcimento no SICI e clique em **Preencher com o agente** (barra no canto
+3. **Gerar o PDF:** com o processo aberto no SEI, clique em **Gerar PDF do processo** (barra no canto
+   inferior esquerdo). A extensão abre "Gerar Arquivo PDF do Processo", marca todos os documentos e
+   clica em **Gerar**. Nada é enviado ao agente nessa etapa.
+4. **Enviar ao agente:** no ícone da extensão, **Enviar PDF ao agente…** (ou **Enviar o último PDF
+   baixado**). Abre o **painel lateral** (fica ao lado da aba do SICI): os dados na ordem das telas,
+   com a página, o nome do documento no SEI e um botão de copiar em cada um, para colar à mão. Quando ficar "pronto", use **conversar** para perguntar sobre o processo. Há uma opção,
+   desligada por padrão, para enviar sozinho os PDFs baixados do SEI.
+5. **Preencher:** abra o ressarcimento no SICI e clique em **Preencher com o agente** (barra no canto
    inferior esquerdo). Verde = conferido, amarelo = revisar, vermelho = não encaixou na lista.
    Passe o mouse sobre um campo para ver a origem. A extensão nunca salva: você confere e salva.
 
@@ -106,6 +116,7 @@ extensão, espere ficar "pronto" e abra <http://127.0.0.1:8080/sici-simulado/>.
 | `GET` | `/processos` | Lista a fila (sem dados pessoais) |
 | `DELETE` | `/processos` | Esvazia a fila e apaga os resultados |
 | `GET` | `/processos/{id ou nº SEI}` | Situação e resultado |
+| `POST` | `/processos/{id ou nº SEI}/perguntar` | Chat sobre um processo já lido (resposta aos pedaços) |
 | `POST` | `/processos/{id ou nº SEI}/validado` | Servidor salvou no SICI: apaga o resultado e registra auditoria |
 
 ## Testes e dados fictícios

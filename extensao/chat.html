@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Conversar com o processo</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font: 15px/1.45 system-ui, sans-serif; margin: 0; background: #f5f7fa; color: #1f2933; }
+    main { max-width: 760px; margin: 0 auto; padding: 16px 16px 130px; }
+    h1 { font-size: 18px; margin: 0; }
+    .aviso { color: #616e7c; font-size: 13px; margin: 4px 0 16px; }
+    .msg { border-radius: 10px; padding: 10px 14px; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .eu { background: #1f6feb; color: #fff; margin-left: 15%; }
+    .agente { background: #fff; border: 1px solid #cbd2d9; margin-right: 15%; }
+    .erro { background: #fde8e8; }
+    .rodape { font-size: 12px; color: #616e7c; margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .rodape button { font: inherit; border: 1px solid #cbd2d9; background: #fff; border-radius: 6px; cursor: pointer; padding: 2px 8px; }
+    .rodape button.marcado { background: #102a43; color: #fff; }
+    form { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid #cbd2d9; padding: 10px 16px; }
+    .linha { max-width: 760px; margin: 0 auto; display: flex; gap: 8px; }
+    input { flex: 1; font: inherit; padding: 9px 10px; border: 1px solid #cbd2d9; border-radius: 8px; }
+    .linha button { font: inherit; padding: 9px 16px; border: 0; border-radius: 8px; background: #1f6feb; color: #fff; cursor: pointer; }
+    .linha button:disabled { background: #9fb3c8; cursor: default; }
+    #placar { max-width: 760px; margin: 6px auto 0; font-size: 12px; color: #616e7c; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="titulo">Conversar com o processo</h1>
+    <p class="aviso">O modelo roda neste computador e pode errar. Confira na página citada e pergunte uma coisa por vez.</p>
+    <div id="conversa"></div>
+  </main>
+  <form id="form">
+    <div class="linha">
+      <input id="pergunta" maxlength="500" autocomplete="off" placeholder="Ex.: Qual o CID da doença?" autofocus>
+      <button id="enviar">Perguntar</button>
+    </div>
+    <div id="placar">Marque ✔ ou ✘ nas respostas para ver a taxa de acerto.</div>
+  </form>
+  <script src="chat.js"></script>
+</body>
+</html>

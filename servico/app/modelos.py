@@ -61,10 +61,23 @@ class Documento(BaseModel):
     ocr: bool
 
 
+class Ignorado(BaseModel):
+    titulo: str
+    paginas: list[int]
+
+
+class Marcador(BaseModel):
+    titulo: str              # nome do documento na árvore do SEI
+    inicio: int              # primeira página dele no PDF do processo
+
+
 class Resultado(BaseModel):
     numero_sei: str | None
     documentos: list[Documento]
     triagem: Triagem
     farmaceutico: Farmaceutico
     valores: Valores
+    secretaria: Campo = Field(default_factory=Campo)  # destino no Ministério da Saúde
     avisos: list[str] = Field(default_factory=list)
+    indice: list[Marcador] = Field(default_factory=list)  # para achar a página no SEI
+    ignorados: list[Ignorado] = Field(default_factory=list)  # não lidos (defesas, recursos...)
