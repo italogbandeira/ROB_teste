@@ -2,48 +2,77 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
+  <link rel="stylesheet" href="andamento.css">
   <style>
-    body { font: 13px system-ui, sans-serif; width: 340px; margin: 12px; color: #1f2933; }
-    h1 { font-size: 15px; margin: 0 0 8px; }
-    .status { padding: 6px 8px; border-radius: 6px; background: #eef2f7; margin-bottom: 10px; }
-    .ok { background: #e3f6e8; } .erro { background: #fde8e8; }
-    button { font: inherit; padding: 6px 10px; cursor: pointer; }
-    ul { list-style: none; padding: 0; margin: 6px 0; max-height: 180px; overflow: auto; }
-    li { padding: 4px 0; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; gap: 8px; }
-    .sit { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #eee; }
-    .sit.pronto { background: #e3f6e8; } .sit.erro { background: #fde8e8; } .sit.processando { background: #fff4d6; }
-    label { display: block; margin-top: 10px; }
-    small { color: #616e7c; }
-    .principal { background: #1f6feb; color: #fff; border: 0; border-radius: 6px; width: 100%; padding: 8px; }
-    .principal:disabled { background: #9fb3c8; cursor: default; }
-    li a { font-size: 11px; margin-left: 6px; }
-    .perigo { background: #fff; color: #b42318; border: 1px solid #f0b4ae; border-radius: 6px; font-size: 12px; padding: 4px 8px; }
-    .perigo.confirmar { background: #b42318; color: #fff; }
-    .dir { display: flex; align-items: center; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { font: 14px/1.4 "Segoe UI", system-ui, sans-serif; width: 360px; margin: 0; background: #eef1f5; color: #14202e; }
+    button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+    button:disabled { opacity: .5; cursor: default; }
+    header { display: flex; align-items: center; gap: 10px; background: #123f73; color: #fff; padding: 10px 14px; }
+    header img { width: 32px; }
+    h1 { font-size: 16px; margin: 0; }
+    main { padding: 10px; }
+
+    .status { display: flex; gap: 8px; align-items: baseline; font-size: 13px; padding: 7px 10px; border-radius: 8px; background: #e4e8ee; margin-bottom: 10px; }
+    .status::before { content: "●"; font-size: 10px; color: #66758a; }
+    .status.ok { background: #d9f2e3; } .status.ok::before { color: #1b7a4f; }
+    .status.erro { background: #fde3e1; } .status.erro::before { color: #b42318; }
+
+    .acao { display: block; width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #c9d1dc; background: #fff; font-weight: 600; margin-top: 6px; }
+    .acao:hover:enabled { border-color: #123f73; }
+    .acao.principal { background: #123f73; border-color: #123f73; color: #fff; margin-top: 0; }
+    .ultimo small { display: block; font-weight: 400; overflow-wrap: anywhere; }
+    small { color: #66758a; font-size: 12px; }
+
+    .titulo { display: flex; justify-content: space-between; align-items: baseline; margin: 16px 2px 6px; }
+    h2 { font-size: 15px; margin: 0; color: #123f73; }
+    .perigo { color: #b42318; font-size: 12px; text-decoration: underline; }
+    .perigo.confirmar { background: #b42318; color: #fff; text-decoration: none; border-radius: 6px; padding: 2px 8px; }
+    ul { list-style: none; padding: 0; margin: 0; max-height: 220px; overflow: auto; }
+    li { background: #fff; border: 1px solid #dce1e8; border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; }
+    .cabeca { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .numero { font-weight: 600; overflow-wrap: anywhere; }
+    .sit { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 10px; background: #e4e8ee; white-space: nowrap; }
+    .sit.pronto { background: #d9f2e3; color: #14603f; }
+    .sit.erro { background: #fde3e1; color: #8c1c13; }
+    .sit.processando { background: #ffe9ad; color: #6b4600; }
+    .botoes { display: flex; gap: 6px; margin-top: 6px; }
+    .botoes button { flex: 1; font-size: 13px; padding: 4px; border: 1px solid #c9d1dc; border-radius: 6px; color: #123f73; }
+    .botoes button:hover { background: #e6edf7; border-color: #123f73; }
+
+    details { margin-top: 10px; }
+    summary { cursor: pointer; font-weight: 600; color: #3d4a5a; padding: 2px; }
+    label { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin-top: 8px; }
+    label input { margin: 3px 0 0; }
   </style>
 </head>
 <body>
-  <h1>Agente SEI → SICI</h1>
-  <div id="status" class="status">Verificando serviço local…</div>
+  <header><img src="robo.svg" alt=""><h1>Agente SEI → SICI</h1></header>
+  <main>
+    <div id="status" class="status">Verificando serviço local…</div>
+    <div id="trabalho" class="trabalho" hidden></div>
 
-  <button id="enviar" class="principal">Enviar PDF ao agente…</button>
-  <input id="arquivo" type="file" accept="application/pdf" hidden>
-  <div><small>Escolha o PDF completo do processo.</small></div>
-  <div style="margin-top:8px">
-    <button id="ultimo">Enviar o último PDF baixado</button>
-    <div><small id="ultimoNome">Procurando downloads…</small></div>
-  </div>
+    <button id="enviar" type="button" class="acao principal">Enviar PDF do processo…</button>
+    <input id="arquivo" type="file" accept="application/pdf" hidden>
+    <button id="ultimo" type="button" class="acao ultimo">Enviar o último PDF baixado<small id="ultimoNome">Procurando downloads…</small></button>
+    <button id="painel" type="button" class="acao">Abrir painel lateral</button>
 
-  <div style="margin-top:8px"><button id="painel">Abrir painel lateral</button></div>
+    <div class="titulo">
+      <h2>Fila</h2>
+      <button id="limpar" type="button" class="perigo">Limpar fila e histórico</button>
+    </div>
+    <ul id="fila"><li><small>Vazia</small></li></ul>
 
-  <h2 style="font-size:13px;margin:12px 0 0">Fila</h2>
-  <ul id="fila"><li><small>Vazia</small></li></ul>
-  <button id="limpar" class="perigo">Limpar fila e histórico</button>
-
-  <label><input id="lerTudo" type="checkbox"> Ler também defesas, recursos e procurações (mais lento)</label>
-  <label><input id="capturar" type="checkbox"> Enviar automaticamente PDFs baixados do SEI</label>
-  <label><input id="apagarPdf" type="checkbox"> Apagar da pasta Downloads o PDF do SEI depois que o agente ler</label>
-  <label><input id="modoTeste" type="checkbox"> Modo teste no SEI: só confere a tela "Gerar PDF", não gera nem baixa</label>
+    <details id="opcoes">
+      <summary>Opções</summary>
+      <label><input id="lerTudo" type="checkbox"> Ler também defesas, recursos e procurações (mais lento)</label>
+      <label><input id="capturar" type="checkbox"> Enviar automaticamente PDFs baixados do SEI</label>
+      <label><input id="apagarPdf" type="checkbox"> Apagar da pasta Downloads o PDF do SEI depois que o agente ler</label>
+      <label><input id="modoTeste" type="checkbox"> Modo teste no SEI: só confere a tela "Gerar PDF", não gera nem baixa</label>
+    </details>
+  </main>
+  <script src="andamento.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

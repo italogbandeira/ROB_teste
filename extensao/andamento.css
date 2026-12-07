@@ -1,0 +1,16 @@
+/* Robô trabalhando e barra de progresso, na janelinha e no painel. */
+.trabalho { display: flex; gap: 12px; align-items: center; background: #fff; border: 1px solid #b9cbe4; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+.trabalho img { width: 72px; flex: none; }
+.trabalho > div { flex: 1; min-width: 0; }
+.trabalho .fase { font-weight: 700; color: #123f73; }
+.trabalho .barra { height: 10px; border-radius: 5px; background: #e4e8ee; overflow: hidden; margin: 6px 0 4px; }
+.trabalho .barra div {
+  height: 100%; border-radius: 5px; transition: width .6s ease;
+  background: repeating-linear-gradient(45deg, #1f6fbf 0 8px, #3b8bd9 8px 16px);
+  background-size: 22.6px 100%; animation: anda .8s linear infinite;
+}
+.trabalho .barra.sem-medida div { animation: vaivem 1.4s ease-in-out infinite alternate; }
+.trabalho .detalhes { font-size: 12px; color: #586779; }
+@keyframes anda { to { background-position: 22.6px 0; } }
+@keyframes vaivem { from { margin-left: 0; } to { margin-left: 70%; } }
+@media (prefers-reduced-motion: reduce) { .trabalho .barra div { animation: none !important; } }

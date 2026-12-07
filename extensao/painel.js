@@ -17,8 +17,9 @@ let atual = null;   // id do processo na tela
 let geracao = 0;    // muda a cada troca de processo: descarta respostas atrasadas
 let resultado = null;
 let copiados = new Set();
-let campos = [];    // { situacao, aba, linha } para os contadores
+let campos = [];    // { situacao, linha } para a faixa de pendências
 let relogio = null;
+let avaliacoes = {}; // campo -> { veredito, motivo } marcados neste processo
 
 function criar(tag, classe, texto) {
   const el = document.createElement(tag);
@@ -63,20 +64,98 @@ function botaoCopiar(chave, rotulo, texto) {
   return b;
 }
 
+// Certo ou errado, para saber onde o agente falha. Vai só o nome do campo, nunca o valor.
+// `lista`: pergunta sobre a lista de produtos, com textos próprios e um só motivo.
+function marcacao(campoId, situacao, documento, lista = false) {
+  const caixa = criar("div", "avaliar");
+  const gravar = async (veredito, motivo = null) => {
+    try {
+      await chamar(`/processos/${encodeURIComponent(atual)}/avaliar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ campo: campoId, situacao, documento, veredito, motivo }),
+      });
+      if (veredito) avaliacoes[campoId] = { veredito, motivo };
+      else delete avaliacoes[campoId];
+      $("estado").textContent = "";
+      desenhar();
+    } catch (e) {
+      $("estado").textContent = `Não consegui gravar a avaliação: ${e.message}`;
+    }
+  };
+  const botao = (texto, marcado, classe, veredito, motivo) => {
+    const b = criar("button", classe, texto);
+    b.setAttribute("aria-pressed", String(marcado));
+    b.onclick = () => gravar(marcado ? null : veredito, motivo); // clicar de novo desfaz
+    caixa.append(b);
+  };
+  const desenhar = () => {
+    const feita = avaliacoes[campoId] || {};
+    const vazio = situacao === "vazio";
+    caixa.textContent = "";
+    const [certo, errado, porque] = lista ? ["✓ Completa", "✗ Faltou produto", "faltou_item"]
+      : vazio ? ["Não tem mesmo", "✗ Está no processo", "nao_achou"]
+        : ["✓ Certo", "✗ Errado", "valor_errado"];
+    botao(certo, feita.veredito === "certo", "sim", "certo", null);
+    botao(errado, feita.veredito === "errado", "nao", "errado", porque);
+    if (!vazio && !lista && feita.veredito === "errado") {
+      for (const [motivo, texto] of [["valor_errado", "valor errado"], ["documento_errado", "documento errado"]]) {
+        const b = criar("button", "motivo", texto);
+        b.setAttribute("aria-pressed", String(feita.motivo === motivo));
+        b.onclick = () => gravar("errado", motivo);
+        caixa.append(b);
+      }
+    }
+  };
+  desenhar();
+  return caixa;
+}
+
+// O placar junta todos os processos já avaliados; não tem nenhum dado deles.
+function quadroPlacar() {
+  const quadro = criar("details", "placar");
+  const texto = criar("pre");
+  const copiar = criar("button", "", "Copiar placar");
+  copiar.onclick = async () => {
+    await navigator.clipboard.writeText(texto.textContent);
+    copiar.textContent = "Copiado";
+  };
+  quadro.append(criar("summary", "", "Placar de acertos (todos os processos)"), texto, copiar);
+  quadro.ontoggle = async () => {
+    if (!quadro.open) return;
+    try {
+      const p = await chamar("/avaliacoes/placar");
+      copiar.textContent = "Copiar placar";
+      texto.textContent = !p.certos && !p.errados ? "Nada avaliado ainda." : [
+        `Avaliados: ${p.certos + p.errados} · certos ${p.certos} · errados ${p.errados}`,
+        `Marcados "conferido" que estavam errados: ${p.conferidos_errados} de ${p.conferidos}`,
+        "",
+        ...p.campos.map((c) => `${c.campo}: ${c.certos} certo(s), ${c.errados} errado(s)` +
+          Object.entries(c.detalhes).map(([d, n]) => `\n   - ${d}: ${n}`).join("")),
+      ].join("\n");
+    } catch (e) {
+      texto.textContent = e.message;
+    }
+  };
+  return quadro;
+}
+
 // Uma linha por campo. Clicar no nome mostra o documento de origem e o motivo.
-function linha(bloco, aba, rotulo, campo, { copia, manual, chave = rotulo, contar = true } = {}) {
+function linha(bloco, rotulo, campo, { copia, manual, chave = rotulo, contar = true, forte, avaliar } = {}) {
   const achado = campo?.valor != null && campo.valor !== "";
   const situacao = manual || !achado ? "vazio" : campo.situacao;
-  const l = criar("div", "linha");
+  const l = criar("div", `linha ${situacao}${forte && achado ? " forte" : ""}`);
   const abrir = criar("button", "abrir");
   const valor = criar("span", "valor", achado ? campo.valor : "preencher manualmente");
   const selo = criar("span", `sit ${situacao}`, manual || SITUACOES[situacao]);
-  abrir.append(criar("span", "rotulo", rotulo), valor, selo);
+  const corpo = criar("span");
+  corpo.append(valor, selo);
+  abrir.append(criar("span", "rotulo", rotulo), corpo);
 
   const detalhes = [];
   if (campo?.origem?.documento === "carimbo_sei") detalhes.push("carimbo do rodapé do SEI");
   else if (campo?.origem) {
-    abrir.append(criar("span", "pag", `pág. ${campo.origem.pagina}`));
+    corpo.append(criar("span", "pag", `pág. ${campo.origem.pagina}`));
     detalhes.push(onde(campo.origem.pagina));
   }
   if (campo?.motivo) detalhes.push(campo.motivo);
@@ -91,13 +170,14 @@ function linha(bloco, aba, rotulo, campo, { copia, manual, chave = rotulo, conta
       abrir.setAttribute("aria-expanded", String(!d.hidden));
     };
   }
+  if (avaliar) l.append(marcacao(avaliar, situacao, campo?.origem?.documento || null));
   bloco.append(l);
-  if (contar && !manual) campos.push({ situacao, aba, linha: l });
+  if (contar && !manual) campos.push({ situacao, linha: l });
 }
 
 function secao(painel, titulo) {
-  const bloco = criar("div", "bloco");
-  if (titulo) painel.append(criar("h2", "", titulo));
+  const bloco = criar("div", "grupo");
+  if (titulo) bloco.append(criar("h3", "", titulo));
   painel.append(bloco);
   return bloco;
 }
@@ -114,13 +194,13 @@ function abaTriagem(p) {
     ["CPF do autor", "cpf_autor"], ["Nome do autor", "nome_autor"], ["Nº SEI", "numero_sei"],
     ["Nº processo judicial", "numero_processo_judicial"], ["Requerido", "requerido"],
     ["Data de envio do SEI (PGE)", "data_envio_sei_pge"], ["Tipo de constrição", "tipo_constricao"],
-  ]) linha(t, 0, rotulo, triagem[chave]);
+  ]) linha(t, rotulo, triagem[chave], { avaliar: chave });
 
   const itens = Object.entries(triagem.checklist || {});
   const achados = itens.filter(([, c]) => c.valor === "sim").length;
   // fechado por padrão: só abre quem for marcar o checklist no SICI (POP 3.2.2)
   const recolhido = criar("details");
-  const lista = criar("div", "bloco");
+  const lista = criar("div", "grupo");
   recolhido.append(criar("summary", "", `Checklist documental: ${achados} de ${itens.length} encontrados`), lista);
   p.append(recolhido);
   itens.sort((a, b) => (a[1].valor === "sim") - (b[1].valor === "sim")); // ausentes primeiro
@@ -140,17 +220,24 @@ function abaTriagem(p) {
 function abaFarmaceutico(p) {
   const { farmaceutico } = resultado;
   const f = secao(p);
-  linha(f, 1, "CID", farmaceutico.cid);
-  linha(f, 1, "CRM", farmaceutico.crm);
-  linha(f, 1, "Medicamento incorporado", null, { manual: "farmacêutico" });
+  linha(f, "CID", farmaceutico.cid, { avaliar: "cid" });
+  linha(f, "CRM", farmaceutico.crm, { avaliar: "crm" });
+  linha(f, "Medicamento incorporado", null, { manual: "farmacêutico" });
   farmaceutico.produtos.forEach((prod, i) => {
     const b = secao(p, `Produto ${i + 1}`);
     for (const [rotulo, chave] of [["Produto", "produto"], ["Quantidade", "quantidade"], ["Unidade", "unidade"],
       ["Valor", "valor"], ["Data do custeio", "data_custeio"]])
-      linha(b, 1, rotulo, prod[chave], { chave: `${i}.${chave}`, ...(chave === "valor" ? dinheiro(prod.valor) : {}) });
+      linha(b, rotulo, prod[chave], { chave: `${i}.${chave}`, avaliar: `produto${i + 1}.${chave}`, ...(chave === "valor" ? dinheiro(prod.valor) : {}) });
+    // consulta à planilha: informa, não é campo do SICI nem conta como pendência
+    if (prod.rename?.valor) linha(b, "RENAME", prod.rename, { chave: `${i}.rename`, contar: false, avaliar: `produto${i + 1}.rename` });
   });
   if (!farmaceutico.produtos.length)
     p.append(criar("div", "caixa", "Nenhum item de nota fiscal foi lido: preencha os produtos manualmente."));
+  const faltou = criar("div", "grupo");
+  faltou.append(criar("div", "linha"));
+  faltou.firstChild.append(criar("span", "rotulo", "A lista de produtos está completa?"),
+    criar("span"), marcacao("produto_faltando", "revisar", "nota_fiscal", true));
+  p.append(faltou);
 }
 
 function abaValores(p) {
@@ -158,8 +245,8 @@ function abaValores(p) {
   const v = secao(p);
   const soma = valores.soma_valor_despendido;
   for (const [ano, valor] of Object.entries(valores.consolidado_por_ano || {}))
-    linha(v, 2, `Despendido em ${ano}`, { valor, situacao: soma.situacao }, { copia: semCifrao(valor), contar: false });
-  linha(v, 2, "Soma do valor despendido", soma, dinheiro(soma));
+    linha(v, `Despendido em ${ano}`, { valor, situacao: soma.situacao }, { copia: semCifrao(valor), contar: false });
+  linha(v, "Soma do valor despendido", soma, { ...dinheiro(soma), forte: true, avaliar: "soma_valor_despendido" });
 
   const select = criar("select");
   select.setAttribute("aria-label", "Percentual (POP 3.2.4)");
@@ -174,35 +261,29 @@ function abaValores(p) {
       ? { motivo: soma.valor ? "Escolha o percentual" : "Sem valor despendido lido" }
       : { valor: `R$ ${reais(Math.round((centavos(soma.valor) * pct) / 100))}`, situacao: "revisar",
           motivo: `${pct}% de ${soma.valor}, calculado pelo programa` };
-    linha(solicitado, 2, "Valor a solicitar ao MS", campo,
-      { chave: "solicitado", contar: false, ...dinheiro(campo) });
+    linha(solicitado, "Valor a solicitar ao MS", campo,
+      { chave: "solicitado", contar: false, forte: true, ...dinheiro(campo) });
   };
   select.onchange = calcular;
   calcular();
 
-  linha(secao(p, "Envio ao Ministério da Saúde (POP 3.3.1)"), 2, "Secretaria de destino", resultado.secretaria,
-    { contar: false });
+  linha(secao(p, "Envio ao Ministério da Saúde (POP 3.3.1)"), "Secretaria de destino", resultado.secretaria,
+    { contar: false, avaliar: "secretaria" });
 }
 
-const ABAS = [["1 Triagem", abaTriagem], ["2 Farmacêutico", abaFarmaceutico], ["3 Valores", abaValores]];
-
-function escolherAba(n) {
-  [...$("abas").children].forEach((b, i) => b.setAttribute("aria-selected", String(i === n)));
-  [...$("conteudo").querySelectorAll("[role=tabpanel]")].forEach((p, i) => (p.hidden = i !== n));
-}
+const ETAPAS = [["Triagem", abaTriagem], ["Farmacêutico", abaFarmaceutico], ["Valores", abaValores]];
 
 function contadores() {
   const caixa = $("contadores");
   caixa.textContent = "";
-  for (const [situacao, nome] of [["conferido", "conferidos"], ["revisar", "para revisar"], ["vazio", "não achados"]]) {
+  for (const [situacao, nome] of [["revisar", "para revisar"], ["vazio", "não achados"], ["conferido", "conferidos"]]) {
     const dessa = campos.filter((c) => c.situacao === situacao);
-    const b = criar("button", situacao);
-    b.append(criar("b", "", String(dessa.length)), nome);
+    const b = criar("button", situacao, `${dessa.length} ${nome}`);
     let proximo = 0;
     // cada clique leva à pendência seguinte
-    if (situacao !== "conferido" && dessa.length) b.onclick = () => {
+    b.disabled = situacao === "conferido" || !dessa.length;
+    b.onclick = () => {
       const alvo = dessa[proximo++ % dessa.length];
-      escolherAba(alvo.aba);
       alvo.linha.scrollIntoView({ block: "center" });
       alvo.linha.classList.remove("destaque");
       void alvo.linha.offsetWidth; // reinicia a animação
@@ -215,7 +296,6 @@ function contadores() {
 function mostrar() {
   campos = [];
   $("conteudo").textContent = "";
-  $("abas").textContent = "";
   $("processo").textContent = resultado.numero_sei || "";
 
   if (resultado.avisos?.length) {
@@ -228,32 +308,39 @@ function mostrar() {
     $("conteudo").append(criar("div", "caixa",
       "Não reconheci nenhum documento de ressarcimento neste PDF, por isso os campos estão vazios. " +
       "Confira se é o processo certo. Se for, os nomes dos documentos na árvore do SEI podem ser diferentes dos que conheço."));
-  ABAS.forEach(([nome, montar], i) => {
-    const b = criar("button", "", nome);
-    b.setAttribute("role", "tab");
-    b.onclick = () => escolherAba(i);
-    $("abas").append(b);
+  for (const [nome, montar] of ETAPAS) {
     const painel = criar("section");
-    painel.setAttribute("role", "tabpanel");
+    painel.setAttribute("aria-label", nome);
+    painel.append(criar("h2", "", nome));
     $("conteudo").append(painel);
     montar(painel);
-  });
+  }
   if (resultado.ignorados?.length) {
     const texto = resultado.ignorados.map((x) => `${x.titulo} (pág. ${x.paginas.join(", ")})`).join("; ");
     $("conteudo").append(criar("div", "caixa", `Documentos não analisados: ${texto}`));
   }
+  const t = resultado.tempos;
+  if (t?.total_s) {
+    const ia = (t.ia_notas_s || 0) + (t.ia_autor_s || 0) + (t.ia_medico_s || 0);
+    $("conteudo").append(criar("div", "tempo",
+      `Tempo: ${Math.round(t.total_s)} s no total · leitura ${Math.round(t.leitura_s)} s (${t.paginas_ocr} de ${t.paginas} páginas com OCR) · ` +
+      `IA ${Math.round(ia)} s em ${t.chamadas_ia} chamadas, sendo ${Math.round(t.ia_notas_s || 0)} s nas notas`));
+  }
+  $("conteudo").append(quadroPlacar());
   contadores();
-  escolherAba(0);
-  $("contadores").hidden = $("abas").hidden = $("rodape").hidden = false;
+  $("contadores").hidden = $("rodape").hidden = false;
+  scrollTo(0, 0);
 }
 
 function esvaziar(mensagem) {
   resultado = null;
   campos = [];
   copiados = new Set();
+  avaliacoes = {};
   $("conteudo").textContent = $("processo").textContent = "";
-  $("contadores").hidden = $("abas").hidden = $("rodape").hidden = true;
+  $("contadores").hidden = $("rodape").hidden = true;
   $("estado").textContent = mensagem;
+  mostrarAndamento($("trabalho"), null);
 }
 
 // Acompanha a leitura. Depois de pronto continua olhando: se os dados forem apagados no agente, somem daqui.
@@ -273,14 +360,18 @@ async function acompanhar(minha) {
       if (item.situacao === "pronto") {
         if (!resultado) {
           resultado = item.resultado;
+          avaliacoes = item.avaliacoes || {};
           $("estado").textContent = "";
+          mostrarAndamento($("trabalho"), null);
           mostrar();
         }
         espera = 10000;
       } else if (item.situacao === "erro") {
         esvaziar(`O agente não conseguiu ler o PDF: ${item.erro || "erro"}`);
       } else {
-        esvaziar(`O agente está lendo o processo (${item.situacao.replace("_", " ")}). Pode levar alguns minutos.`);
+        esvaziar("");
+        mostrarAndamento($("trabalho"), item);
+        espera = 2000;
       }
     }
   } catch (e) {
@@ -290,6 +381,7 @@ async function acompanhar(minha) {
       esvaziar("Os dados deste processo foram apagados do agente.");
       return; // espera um novo envio
     }
+    mostrarAndamento($("trabalho"), null);
     $("estado").textContent = e.message === "Failed to fetch" ? "Agente desligado. Abra o atalho “Ligar agente SEI-SICI”." : e.message;
   }
   relogio = setTimeout(() => acompanhar(minha), espera);

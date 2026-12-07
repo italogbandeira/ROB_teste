@@ -4,60 +4,85 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Resumo para o SICI</title>
+  <link rel="stylesheet" href="andamento.css">
   <style>
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
-    body { font: 13px/1.4 system-ui, sans-serif; margin: 0; background: #f5f7fa; color: #102a43; }
+    body { font: 15px/1.4 "Segoe UI", system-ui, sans-serif; margin: 0; background: #eef1f5; color: #14202e; }
     button, select { font: inherit; color: inherit; }
-    button { cursor: pointer; border: 1px solid #cbd2d9; background: #fff; border-radius: 6px; }
-    header { position: sticky; top: 0; z-index: 2; background: #f5f7fa; padding: 10px 10px 0; }
-    h1 { font-size: 16px; margin: 0; }
-    .sub { color: #627d98; font-size: 12px; overflow-wrap: anywhere; }
-    #contadores { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
-    #contadores button { padding: 6px 4px; text-align: center; line-height: 1.2; }
-    #contadores b { display: block; font-size: 20px; }
-    #contadores .conferido { background: #e3f6e8; border-color: #b7e4c7; cursor: default; }
-    #contadores .revisar { background: #fff4d6; border-color: #e0a800; }
-    #contadores .vazio { background: #e9eef5; }
-    nav { display: flex; gap: 4px; border-bottom: 2px solid #d9e2ec; }
-    nav button { flex: 1; border: 0; background: none; padding: 7px 2px; border-bottom: 3px solid transparent; margin-bottom: -2px; color: #627d98; }
-    nav button[aria-selected="true"] { border-bottom-color: #1f4fb3; color: #1f4fb3; font-weight: 700; }
-    main { padding: 8px 10px 70px; }
-    h2 { font-size: 13px; margin: 14px 0 4px; }
-    summary { cursor: pointer; color: #486581; margin: 12px 0 4px; }
-    .bloco { background: #fff; border: 1px solid #d9e2ec; border-radius: 10px; padding: 0 8px; }
-    .linha { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid #eef2f7; }
-    .linha:last-child { border-bottom: 0; }
-    .abrir { border: 0; background: none; text-align: left; padding: 0; width: 100%; }
-    .rotulo { display: block; color: #627d98; font-size: 11px; }
-    .valor { font-weight: 600; overflow-wrap: anywhere; }
-    .sit { display: inline-block; font-size: 10px; font-weight: 700; border-radius: 8px; padding: 0 6px; margin-left: 6px; white-space: nowrap; }
-    .sit.conferido { background: #e3f6e8; color: #1b6e4b; }
-    .sit.revisar { background: #fff4d6; color: #8a5d00; }
-    .sit.vazio { background: #e9eef5; color: #486581; }
-    .pag { color: #627d98; font-size: 11px; margin-left: 6px; white-space: nowrap; }
-    .detalhe { grid-column: 1 / -1; font-size: 11px; color: #486581; background: #f0f4f8; border-radius: 6px; padding: 5px 8px; }
-    .copiar { width: 34px; height: 30px; font-size: 16px; }
-    .copiar.copiado { background: #102a43; color: #fff; }
+    button { cursor: pointer; border: 0; background: none; padding: 0; }
+
+    header { position: sticky; top: 0; z-index: 2; background: #fff; box-shadow: 0 1px 4px rgb(20 32 46 / .14); }
+    .topo { display: flex; align-items: center; gap: 10px; background: #123f73; color: #fff; padding: 10px 14px; }
+    .robo { width: 34px; flex: none; }
+    h1 { font-size: 12px; font-weight: 600; margin: 0; text-transform: uppercase; letter-spacing: .06em; opacity: .75; }
+    .sub { display: block; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+    .sub:empty { display: none; }
+    #contadores { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px; }
+    #contadores button { font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 12px; }
+    #contadores button:disabled { cursor: default; }
+    #contadores .revisar { background: #ffe9ad; color: #6b4600; }
+    #contadores .vazio { background: #e4e8ee; color: #3d4a5a; }
+    #contadores .conferido { background: #d9f2e3; color: #14603f; }
+
+    main { padding: 0 10px 72px; }
+    h2 { font-size: 18px; color: #123f73; margin: 20px 2px 8px; }
+    .grupo { background: #fff; border: 1px solid #dce1e8; border-radius: 10px; overflow: hidden; margin-bottom: 10px; }
+    h3 { font-size: 14px; margin: 0; padding: 8px 12px; background: #e6edf7; color: #123f73; }
+    summary { cursor: pointer; color: #3d4a5a; font-weight: 600; font-size: 14px; padding: 4px 2px 8px; }
+
+    .linha { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; align-items: center; padding: 9px 12px 9px 9px; border-left: 3px solid transparent; border-top: 1px solid #edf0f4; }
+    .linha:first-child { border-top: 0; }
+    .linha.revisar { background: #fffaeb; border-left-color: #e5a500; }
+    .abrir { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: baseline; text-align: left; width: 100%; }
+    .abrir > span:last-child { display: contents; }
+    .rotulo { display: block; grid-area: 1 / 1; color: #66758a; font-size: 12.5px; }
+    .valor { grid-area: 2 / 1; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+    .sit { grid-area: 1 / 2; justify-self: end; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .sit.conferido { color: #1b7a4f; }
+    .sit.revisar { color: #8a5d00; }
+    .sit.vazio { color: #66758a; }
+    .pag { grid-area: 2 / 2; justify-self: end; color: #8793a3; font-size: 12px; white-space: nowrap; }
+    .linha.vazio .valor { font-size: 14px; font-weight: 400; font-style: italic; color: #66758a; }
+    .linha.forte .valor { font-size: 21px; font-weight: 700; color: #123f73; }
+    .detalhe { grid-column: 1 / -1; font-size: 13px; color: #3d4a5a; background: #eef1f5; border-radius: 6px; padding: 6px 8px; margin-top: 6px; }
+    .copiar { width: 34px; height: 34px; border: 1px solid #c9d1dc; border-radius: 8px; background: #fff; color: #123f73; font-size: 17px; line-height: 1; }
+    .copiar:hover { background: #e6edf7; border-color: #123f73; }
+    .copiar.copiado { background: #1b7a4f; border-color: #1b7a4f; color: #fff; }
     .destaque { animation: pisca 1.6s ease; }
-    @keyframes pisca { 0%, 60% { background: #ffe8a3; } 100% { background: transparent; } }
-    .caixa { background: #fff4d6; border: 1px solid #e0a800; border-radius: 8px; padding: 6px 10px; margin: 8px 0; font-size: 12px; }
-    select { width: 100%; padding: 5px; margin: 6px 0; border-radius: 6px; border: 1px solid #cbd2d9; }
-    footer { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid #d9e2ec; padding: 8px 10px; }
-    #salvei { width: 100%; padding: 9px; background: #1f4fb3; border-color: #1f4fb3; color: #fff; font-weight: 700; }
-    #estado { margin: 10px; }
+    @keyframes pisca { 0%, 60% { background: #ffdd70; } }
+
+    .avaliar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .avaliar button { font-size: 12px; padding: 1px 10px; border: 1px solid #c9d1dc; border-radius: 11px; color: #586779; background: #fff; }
+    .avaliar .sim[aria-pressed="true"] { background: #1b7a4f; border-color: #1b7a4f; color: #fff; }
+    .avaliar .nao[aria-pressed="true"] { background: #b42318; border-color: #b42318; color: #fff; }
+    .avaliar .motivo[aria-pressed="true"] { background: #fde3e1; border-color: #b42318; color: #8c1c13; }
+    .placar pre { white-space: pre-wrap; background: #fff; border: 1px solid #dce1e8; border-radius: 8px; padding: 8px 10px; font: 13px/1.5 inherit; margin: 0 0 6px; }
+    .placar button { border: 1px solid #c9d1dc; border-radius: 6px; padding: 4px 10px; background: #fff; }
+    .caixa { background: #fff6da; border: 1px solid #ecd27a; border-radius: 8px; padding: 8px 12px; margin: 10px 0 0; font-size: 13px; }
+    .grupo select { display: block; width: calc(100% - 24px); margin: 8px 12px; padding: 7px; border-radius: 6px; border: 1px solid #c9d1dc; background: #fff; font-size: 14px; }
+    .tempo { color: #8793a3; font-size: 12px; margin-top: 12px; }
+    footer { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid #dce1e8; padding: 10px; }
+    #salvei { width: 100%; padding: 10px; border-radius: 8px; background: #123f73; color: #fff; font-weight: 700; }
+    #salvei[data-confirmar] { background: #a63a12; }
+    #estado { margin: 14px; }
+    #estado:empty { margin: 0; }
   </style>
 </head>
 <body>
   <header>
-    <h1>Resumo para o SICI</h1>
-    <div class="sub" id="processo"></div>
+    <div class="topo">
+      <img class="robo" src="robo.svg" alt="">
+      <div><h1>Resumo para o SICI</h1>
+      <span class="sub" id="processo"></span></div>
+    </div>
     <div id="contadores" hidden></div>
-    <nav id="abas" role="tablist" hidden></nav>
   </header>
   <p id="estado" role="status">Carregando…</p>
+  <div id="trabalho" class="trabalho" style="margin: 12px 10px" hidden></div>
   <main id="conteudo"></main>
   <footer id="rodape" hidden><button id="salvei" type="button">Já salvei no SICI</button></footer>
+  <script src="andamento.js"></script>
   <script src="painel.js"></script>
 </body>
 </html>

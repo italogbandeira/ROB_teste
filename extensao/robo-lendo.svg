@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 56">
+  <style>
+    .cabeca { animation: balanca 1.6s ease-in-out infinite; }
+    .olhos { animation: olha 1.6s ease-in-out infinite; }
+    .luz { animation: pisca .8s steps(2, jump-none) infinite; }
+    .varre { animation: varre 1.6s ease-in-out infinite; }
+    @keyframes balanca { 50% { transform: translateY(2px); } }
+    @keyframes olha { 0%, 100% { transform: translateX(-1px); } 50% { transform: translateX(3px); } }
+    @keyframes pisca { 50% { opacity: .25; } }
+    @keyframes varre { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(27px); } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  </style>
+  <g class="cabeca">
+    <path d="M24 8v7" stroke="#123f73" stroke-width="3" stroke-linecap="round"/>
+    <circle class="luz" cx="24" cy="7" r="4" fill="#f2b200"/>
+    <rect x="3" y="24" width="5" height="12" rx="2.5" fill="#123f73"/>
+    <rect x="40" y="24" width="5" height="12" rx="2.5" fill="#123f73"/>
+    <rect x="8" y="15" width="32" height="30" rx="9" fill="#fff" stroke="#123f73" stroke-width="2.5"/>
+    <rect x="13" y="21" width="22" height="12" rx="6" fill="#123f73"/>
+    <g class="olhos">
+      <circle cx="19" cy="27" r="3" fill="#6fe3ff"/>
+      <circle cx="29" cy="27" r="3" fill="#6fe3ff"/>
+    </g>
+    <rect x="18" y="37" width="12" height="3" rx="1.5" fill="#123f73"/>
+  </g>
+  <rect x="52" y="8" width="24" height="40" rx="3" fill="#fff" stroke="#123f73" stroke-width="2"/>
+  <path d="M57 17h14M57 23h14M57 29h10M57 35h14M57 41h8" stroke="#9aa8bb" stroke-width="2" stroke-linecap="round"/>
+  <rect class="varre" x="50" y="13" width="28" height="3" rx="1.5" fill="#1fb6e0" opacity=".8"/>
+</svg>

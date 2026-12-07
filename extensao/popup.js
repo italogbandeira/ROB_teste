@@ -22,14 +22,16 @@ async function abrirPainel(id) {
   }
 }
 
+let desenhada = "";
 async function atualizar() {
   chrome.action.setBadgeText({ text: "" });
   const s = await pedir({ tipo: "saude" });
   const st = $("status");
   if (!s.ok) {
     st.className = "status erro";
-    st.textContent = "Agente desligado. Na pasta ROB, rode .\\iniciar.ps1";
+    st.textContent = "Agente desligado. Abra o atalho “Ligar agente SEI-SICI”.";
     $("ultimo").disabled = true;
+    mostrarAndamento($("trabalho"), null);
     return;
   }
   if (Date.now() >= avisoAte) {
@@ -42,39 +44,41 @@ async function atualizar() {
   const l = await pedir({ tipo: "listar" });
   const { nomes } = await chrome.storage.session.get({ nomes: {} });
   const fila = $("fila");
+  const itens = l.ok ? l.dados : [];
+  mostrarAndamento($("trabalho"), itens.find((p) => p.situacao === "processando") || itens.find((p) => p.situacao === "na_fila"));
+  const retrato = JSON.stringify([itens.map((p) => [p.id, p.situacao, p.numero_sei]), nomes]);
+  if (retrato === desenhada) return;
+  desenhada = retrato;
   fila.innerHTML = "";
   for (const p of (l.ok ? l.dados : []).slice(0, 15)) {
     const li = document.createElement("li");
     const nome = document.createElement("span");
+    nome.className = "numero";
     nome.textContent = p.numero_sei || nomes[p.id] || "(lendo…)";
     nome.title = nomes[p.id] || "";
     const sit = document.createElement("span");
     sit.className = "sit " + p.situacao;
     sit.textContent = p.situacao.replace("_", " ");
-    const dir = document.createElement("span");
-    dir.className = "dir";
-    dir.append(sit);
-    if (p.situacao === "pronto" && SICI) {
-      const a = document.createElement("a");
-      a.href = "#";
-      a.textContent = "abrir SICI";
-      a.onclick = () => chrome.tabs.create({ url: SICI });
-      dir.append(a);
-    }
+    const cabeca = document.createElement("div");
+    cabeca.className = "cabeca";
+    cabeca.append(nome, sit);
+    li.append(cabeca);
     if (p.situacao === "pronto") {
-      const resumo = document.createElement("a");
-      resumo.href = "#";
-      resumo.textContent = "painel";
-      resumo.onclick = () => abrirPainel(p.id);
-      dir.append(resumo);
-      const chat = document.createElement("a");
-      chat.href = "#";
-      chat.textContent = "conversar";
-      chat.onclick = () =>
-        chrome.tabs.create({ url: chrome.runtime.getURL(`chat.html?id=${p.id}&sei=${encodeURIComponent(p.numero_sei || "")}`) });
-      dir.append(chat);
+      const botoes = document.createElement("div");
+      botoes.className = "botoes";
+      const botao = (texto, acao) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = texto;
+        b.onclick = acao;
+        botoes.append(b);
+      };
+      botao("Painel", () => abrirPainel(p.id));
+      botao("Conversar", () =>
+        chrome.tabs.create({ url: chrome.runtime.getURL(`chat.html?id=${p.id}&sei=${encodeURIComponent(p.numero_sei || "")}`) }));
+      if (SICI) botao("Abrir SICI", () => chrome.tabs.create({ url: SICI }));
+      li.append(botoes);
     }
-    li.append(nome, dir);
     fila.append(li);
   }
   if (!fila.children.length) fila.innerHTML = "<li><small>Vazia</small></li>";
@@ -154,7 +158,7 @@ $("arquivo").onchange = async (ev) => {
     avisar("status ok", "Enviado. Os dados aparecem no painel lateral.");
     await abrirPainel(env.id);
   } catch (e) {
-    avisar("status erro", e.message === "Failed to fetch" ? "Agente desligado. Na pasta ROB, rode .\\iniciar.ps1" : e.message);
+    avisar("status erro", e.message === "Failed to fetch" ? "Agente desligado. Abra o atalho “Ligar agente SEI-SICI”." : e.message);
   }
   setTimeout(atualizar, 2500);
 };
@@ -163,7 +167,10 @@ chrome.storage.local.get({ lerTudo: false }).then((c) => ($("lerTudo").checked =
 $("lerTudo").onchange = (e) => chrome.storage.local.set({ lerTudo: e.target.checked });
 chrome.storage.local.get({ capturarDownloadsSei: false }).then((c) => ($("capturar").checked = c.capturarDownloadsSei));
 $("capturar").onchange = (e) => chrome.storage.local.set({ capturarDownloadsSei: e.target.checked });
-chrome.storage.local.get({ seiModoTeste: false }).then((c) => ($("modoTeste").checked = c.seiModoTeste));
+chrome.storage.local.get({ seiModoTeste: false }).then((c) => {
+  $("modoTeste").checked = c.seiModoTeste;
+  if (c.seiModoTeste) $("opcoes").open = true;
+});
 $("modoTeste").onchange = (e) => chrome.storage.local.set({ seiModoTeste: e.target.checked });
 
 chrome.storage.local.get({ apagarPdfBaixado: true }).then((c) => ($("apagarPdf").checked = c.apagarPdfBaixado));
