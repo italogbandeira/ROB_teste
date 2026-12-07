@@ -40,6 +40,17 @@ class Armazenamento:
                     acao TEXT NOT NULL,
                     detalhe TEXT
                 );
+                -- certo/errado marcado no painel: só o nome do campo, nunca o valor
+                CREATE TABLE IF NOT EXISTS avaliacoes (
+                    processo TEXT NOT NULL,          -- id aleatório do envio
+                    campo TEXT NOT NULL,
+                    situacao TEXT NOT NULL,          -- como o agente tinha marcado
+                    documento TEXT,                  -- tipo do documento de origem
+                    veredito TEXT NOT NULL,          -- certo | errado
+                    motivo TEXT,
+                    quando TEXT NOT NULL,
+                    PRIMARY KEY (processo, campo)
+                );
                 """
             )
 
@@ -96,6 +107,27 @@ class Armazenamento:
                 "INSERT INTO auditoria VALUES (?, ?, ?, ?)",
                 (_agora(), numero_sei, acao, json.dumps(detalhe, ensure_ascii=False) if detalhe else None),
             )
+
+    def avaliar(self, processo: str, campo: str, situacao: str, documento: str | None,
+                veredito: str | None, motivo: str | None) -> None:
+        """Grava ou troca a marcação de um campo; sem veredito, desfaz."""
+        with self._trava, self._db:
+            if veredito is None:
+                self._db.execute("DELETE FROM avaliacoes WHERE processo = ? AND campo = ?", (processo, campo))
+                return
+            self._db.execute("INSERT OR REPLACE INTO avaliacoes VALUES (?, ?, ?, ?, ?, ?, ?)",
+                             (processo, campo, situacao, documento, veredito, motivo, _agora()))
+
+    def avaliacoes_de(self, processo: str) -> dict[str, dict]:
+        with self._trava:
+            linhas = self._db.execute(
+                "SELECT campo, veredito, motivo FROM avaliacoes WHERE processo = ?", (processo,)).fetchall()
+        return {c: {"veredito": v, "motivo": m} for c, v, m in linhas}
+
+    def avaliacoes(self) -> list[tuple[str, str, str | None, str, str | None]]:
+        with self._trava:
+            return self._db.execute(
+                "SELECT campo, situacao, documento, veredito, motivo FROM avaliacoes").fetchall()
 
     def expurgar(self, agora: datetime | None = None) -> int:
         limite = ((agora or datetime.now(timezone.utc)) - RETENCAO).isoformat(timespec="seconds")

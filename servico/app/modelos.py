@@ -31,6 +31,7 @@ class Produto(BaseModel):
     unidade: Campo = Field(default_factory=Campo)
     valor: Campo = Field(default_factory=Campo)
     data_custeio: Campo = Field(default_factory=Campo)
+    rename: Campo = Field(default_factory=Campo)  # o que a planilha da RENAME diz do produto
 
 
 class Triagem(BaseModel):
@@ -78,6 +79,7 @@ class Resultado(BaseModel):
     farmaceutico: Farmaceutico
     valores: Valores
     secretaria: Campo = Field(default_factory=Campo)  # destino no Ministério da Saúde
+    tempos: dict[str, float] = Field(default_factory=dict)  # segundos por etapa, sem dado pessoal
     avisos: list[str] = Field(default_factory=list)
     indice: list[Marcador] = Field(default_factory=list)  # para achar a página no SEI
     ignorados: list[Ignorado] = Field(default_factory=list)  # não lidos (defesas, recursos...)

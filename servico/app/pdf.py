@@ -103,13 +103,17 @@ def _fracao_imagem(pagina: "fitz.Page") -> float:
     return min(area / pagina.rect.get_area(), 1.0)
 
 
-def ler_paginas(pdf: bytes, pular: set[int] | frozenset = frozenset()) -> list[Pagina]:
-    """`pular`: páginas de documentos dispensáveis; ficam fora, sem gastar OCR."""
+def ler_paginas(pdf: bytes, pular: set[int] | frozenset = frozenset(), avanco=None) -> list[Pagina]:
+    """`pular`: páginas de documentos dispensáveis; ficam fora, sem gastar OCR.
+    `avanco(lidas, total)` é chamado antes da primeira página e depois de cada uma."""
     paginas: list[Pagina] = []
     with fitz.open(stream=pdf, filetype="pdf") as doc:
+        total = sum(1 for i in range(1, doc.page_count + 1) if i not in pular)
         for i, pagina in enumerate(doc, start=1):
             if i in pular:
                 continue
+            if avanco:
+                avanco(len(paginas), total)
             texto = pagina.get_text("text") or ""
             conteudo = _texto_sem_rodape(pagina)
             imagem = _fracao_imagem(pagina)
@@ -121,7 +125,19 @@ def ler_paginas(pdf: bytes, pular: set[int] | frozenset = frozenset()) -> list[P
                 paginas.append(Pagina(i, texto + "\n" + _ocr(pagina), ocr=True))
             else:
                 paginas.append(Pagina(i, texto, ocr=False))
+    if avanco:
+        avanco(len(paginas), total)
     return paginas
+
+
+def reler_com_ocr(pdf: bytes, paginas: list[Pagina]) -> None:
+    """Acrescenta ao texto o que o OCR enxerga na página (carimbos e assinaturas em imagem)."""
+    if not paginas:
+        return
+    with fitz.open(stream=pdf, filetype="pdf") as doc:
+        for p in paginas:
+            p.texto += "\n" + _ocr(doc[p.numero - 1])
+            p.ocr = True
 
 
 _CARIMBO = re.compile(r"SEI\s+(\d{10}\.\d{6}/\d{4}-\d{2})\s*/\s*pg", re.I)

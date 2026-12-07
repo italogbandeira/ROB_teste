@@ -1,8 +1,8 @@
 """Secretaria do Ministério da Saúde que recebe o pedido (POP 3.3.1, art. 10 da Portaria 6.212/2024).
 
 Regra fixa: medicamento oncológico ou oftalmológico vai para a SAES; todo o resto, para a SECTICS.
-O que NÃO é fixo é saber a categoria: o agente só tem o CID, então o resultado é sempre uma
-sugestão ("revisar"). A classificação do medicamento é de quem analisa.
+O que NÃO é fixo é saber a categoria: o agente usa o CID e, como pista, o código ATC do medicamento
+na RENAME. O resultado é sempre uma sugestão ("revisar"): a classificação é de quem analisa.
 """
 from __future__ import annotations
 
@@ -24,12 +24,22 @@ def categoria_do_cid(cid: str) -> str:
     return "outro"
 
 
-def sugerir(cid: Campo) -> Campo:
+def sugerir(cid: Campo, pelo_atc: set[str] = frozenset()) -> Campo:
+    """`pelo_atc`: categorias dos medicamentos encontrados na RENAME."""
+    destinos = {POR_CATEGORIA[c] for c in pelo_atc}
+    categorias = ", ".join(sorted(pelo_atc))
     if not cid.valor:
+        if len(destinos) == 1:
+            return Campo(valor=destinos.pop(), situacao=Situacao.REVISAR,
+                         motivo=f"Sugestão só pelo código ATC na RENAME ({categorias}), sem CID: confirmar")
         # sem CID não se presume "o resto": fica em branco
         return Campo(motivo="Sem CID: classificar o medicamento para saber a secretaria")
     categoria = categoria_do_cid(cid.valor)
     motivo = f"Sugestão pelo CID {cid.valor} ({categoria}): confirmar a classificação do medicamento"
     if cid.situacao != Situacao.CONFERIDO and cid.motivo:
         motivo += f". Atenção ao CID: {cid.motivo}"
+    if destinos == {POR_CATEGORIA[categoria]}:
+        motivo += ". O código ATC na RENAME leva à mesma secretaria"
+    elif destinos:
+        motivo += f". ATENÇÃO: pelo código ATC na RENAME há medicamento {categorias}"
     return Campo(valor=POR_CATEGORIA[categoria], situacao=Situacao.REVISAR, origem=cid.origem, motivo=motivo)

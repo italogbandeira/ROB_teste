@@ -11,10 +11,11 @@ import re
 from collections import defaultdict
 from typing import Any
 
-from . import cruzamento, secretaria
+from . import cruzamento, importacao, rename, secretaria
 from . import validadores as v
 from .classificador import CHECKLIST, DocumentoSeparado
 from .llm import ErroModelo, ModeloJSON
+from .tabela import trecho_dos_produtos
 from .modelos import (
     Campo, Documento, Farmaceutico, Origem, Produto, Resultado, Situacao,
     Triagem, Valores,
@@ -25,7 +26,9 @@ RE_CNJ = re.compile(r"\b\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}\b")
 RE_SEI = re.compile(r"\b\d{10}\.\d{6}/\d{4}-\d{2}\b")
 RE_DATA = re.compile(r"\b\d{2}/\d{2}/\d{4}\b")
 RE_CID = re.compile(r"\bCID(?:\s*[-:]?\s*10)?\s*[:\-]?\s*([A-Z]\d{2}(?:\.\d)?)\b", re.I)
-RE_CRM = re.compile(r"\bCRM\s*[-/]?\s*(?:[A-Z]{2})?\s*[-/:]?\s*(?:n[ºo°.]*\s*)?(\d{3,7})\b", re.I)
+# aceita CRM, C.R.M. e CREMEPE, com UF solta ou entre parênteses e número com ponto ou espaço
+RE_CRM = re.compile(r"\b(?:C\.?\s?R\.?\s?M\.?|CREMEPE)\s*[-/]?\s*(?:\(?[A-Z]{2}\b\)?|[A-Z]{2}(?=\s*\d))?"
+                    r"\s*[-/:]?\s*(?:n\.?\s*[ºo°]\.?\s*)?(\d{1,3}[. ]\d{3}|\d{3,7})\b", re.I)
 RE_CHAVE = re.compile(r"((?:\d{4}\s?){10}\d{4})")
 RE_TOTAL_NF = re.compile(r"VALOR\s+TOTAL\s+DA\s+NOTA\s*[:\n ]*\s*(?:R\$\s*)?(\d[\d. ]*,\s?\d{2})", re.I)
 RE_TOTAL_CUPOM = re.compile(r"^\s*(?:VALOR\s+)?TOTAL\s*(?:R\$)?\s*(\d[\d. ]*,\s?\d{2})\s*$", re.I | re.M)
@@ -33,6 +36,9 @@ RE_DATA_HORA = re.compile(r"\b(\d{2}/\d{2}/\d{4})\s+\d{2}:\d{2}(?::\d{2})?\b")
 RE_EMISSAO = re.compile(r"(?:DATA\s+(?:DA\s+)?EMISS[AÃ]O)\s*[:\n ]*\s*(\d{2}/\d{2}/\d{4})", re.I)
 RE_REQUERIDO = re.compile(r"em face d[oae]s?\s+(UNI[AÃ]O|ESTADO DE PERNAMBUCO|MUNIC[IÍ]PIO DE [A-ZÀ-Ú ]+)", re.I)
 
+RE_DOLAR = re.compile(r"\bUS\s?\$|\bUSD\b|\bU\$S?(?![A-Za-z])|\bd[oó]lar(?:es)?\b", re.I)
+MOTIVO_DOLAR = "O documento fala em dólar: confira a moeda. O programa não converte, o número está como foi lido"
+MOTIVO_FATURA = "Valor em dólar: fica fora da soma em reais. Use o que foi pago em reais (câmbio ou comprovante)"
 RE_TITULO = re.compile(r"^(?:DR\(A\)|DRA|DR|DOUTORA|DOUTOR|DOUTOR\(A\)|SRA|SR|PROF)\.?\s+", re.I)
 
 
@@ -166,8 +172,10 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
         cand["numero_sei"].append(Campo(valor=numero_sei, situacao=Situacao.CONFERIDO,
                                         origem=Origem(documento="carimbo_sei", pagina=carimbo[1])))
     docs_partes: list[DocumentoSeparado] = []
-    docs_medico: list[tuple[DocumentoSeparado, str]] = []
+    docs_medico: list[tuple[DocumentoSeparado, str, str]] = []  # documento, número, como está escrito
     notas: list[cruzamento.Nota] = []
+    em_dolar: list[tuple[int, list[Produto]]] = []
+    faturas: list[tuple[DocumentoSeparado, list[Produto]]] = []  # compradas em dólar
 
     for doc in docs:
         texto = doc.texto
@@ -208,12 +216,17 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
                 cid = m.group(1).upper()
                 cand["cid"].append(_campo(cid, doc, m.group(1), v.cid_valido(cid), "CID em formato inválido"))
             if m := RE_CRM.search(texto):
-                docs_medico.append((doc, m.group(1)))
+                docs_medico.append((doc, v.digitos(m.group(1)), m.group(1)))
 
         if doc.tipo == "nota_fiscal":
             itens = _produtos_nf(doc, modelo, avisos)
             produtos.extend(itens)
-            notas.append(cruzamento.Nota(doc.paginas[0].numero, itens, _total_da_nota(doc.texto)))
+            if importacao.fatura_em_dolar(texto):
+                faturas.append((doc, itens))  # fora do cruzamento: os comprovantes são em reais
+            else:
+                notas.append(cruzamento.Nota(doc.paginas[0].numero, itens, _total_da_nota(doc.texto)))
+                if itens and RE_DOLAR.search(texto):
+                    em_dolar.append((doc.paginas[0].numero, itens))
 
     # O modelo é lento na CPU (~25 s por chamada): pergunta UMA vez no melhor documento e
     # confirma por busca de texto nos demais, o que é instantâneo.
@@ -221,6 +234,14 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
     _medico(docs_medico, modelo, cand, avisos)
     _no_processo_inteiro(docs, cand)
     avisos.extend(cruzamento.cruzar(notas, docs))  # antes da consolidação dos valores
+    # depois do cruzamento, para ele não devolver o valor a "conferido"
+    for pagina, itens in em_dolar:
+        avisos.append(f"ATENÇÃO: a nota da pág. {pagina} fala em dólar. Confira a moeda antes de usar o valor e a soma.")
+        for item in itens:
+            if item.valor.valor:
+                item.valor.situacao, item.valor.motivo = Situacao.REVISAR, MOTIVO_DOLAR
+
+    _importacao(faturas, docs, modelo, avisos)
 
     triagem = Triagem(
         cpf_autor=_escolher(cand["cpf_autor"], "CPF"),
@@ -234,7 +255,12 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
     )
     farm = Farmaceutico(cid=_escolher(cand["cid"], "CID"), crm=_escolher(cand["crm"], "CRM"), produtos=produtos)
 
-    destino = secretaria.sugerir(farm.cid)
+    pelo_atc = set()
+    for item in produtos:
+        item.rename, categoria = rename.consultar(item.produto.valor)
+        if categoria:
+            pelo_atc.add(categoria)
+    destino = secretaria.sugerir(farm.cid, pelo_atc)
 
     return Resultado(
         secretaria=destino,
@@ -248,6 +274,25 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
 
 
 PRIORIDADE_PARTES = ["oficio_pge", "peticao_inicial", "decisao_liminar", "decisao_judicial"]
+
+
+def paginas_para_reler(docs: list[DocumentoSeparado], maximo: int = 6) -> list:
+    """Sem CRM em laudo nem receita: o carimbo pode ser uma imagem numa página que tem texto,
+    e essas não passam por OCR. Devolve as que vale ler de novo."""
+    medicos = [d for d in docs if d.tipo in {"laudo", "prescricao"}]
+    if any(RE_CRM.search(d.texto) for d in medicos):
+        return []
+    return [p for d in medicos for p in d.paginas if not p.ocr][:maximo]
+
+
+def consultas_previstas(docs: list[DocumentoSeparado]) -> int:
+    """Quantas vezes o modelo deve ser chamado, para a barra de progresso (pode repetir uma ou outra)."""
+    notas = sum(d.tipo == "nota_fiscal" for d in docs)
+    autor = any(d.tipo in PRIORIDADE_PARTES for d in docs)
+    notas += any(d.tipo == "orcamento" for d in docs) and any(
+        d.tipo == "nota_fiscal" and importacao.fatura_em_dolar(d.texto) for d in docs)
+    medico = any(d.tipo in {"laudo", "prescricao"} and RE_CRM.search(d.texto) for d in docs)
+    return notas + autor + medico
 
 
 def _partes(docs_partes: list[DocumentoSeparado], todos: list[DocumentoSeparado], modelo: ModeloJSON | None,
@@ -278,7 +323,7 @@ def _no_processo_inteiro(docs: list[DocumentoSeparado], cand: dict[str, list[Cam
         ("cpf_autor", RE_CPF, 0, v.cpf_valido, v.formatar_cpf),
         ("numero_processo_judicial", RE_CNJ, 0, v.cnj_valido, str),
         ("cid", RE_CID, 1, v.cid_valido, str.upper),
-        ("crm", RE_CRM, 1, lambda _n: True, str),
+        ("crm", RE_CRM, 1, lambda _n: True, v.digitos),
     ]
     for chave, regex, grupo, valido, formatar in buscas:
         if any(c.valor for c in cand[chave]):
@@ -299,13 +344,13 @@ def _no_processo_inteiro(docs: list[DocumentoSeparado], cand: dict[str, list[Cam
         cand[chave] = [_campo(valor, doc, trecho, ok=False, motivo=motivo)]
 
 
-def _medico(docs_medico: list[tuple[DocumentoSeparado, str]], modelo: ModeloJSON | None,
+def _medico(docs_medico: list[tuple[DocumentoSeparado, str, str]], modelo: ModeloJSON | None,
             cand: dict[str, list[Campo]], avisos: list[str]) -> None:
     if not docs_medico:
         return
     docs_medico = sorted(docs_medico, key=lambda x: x[0].tipo != "laudo")  # laudo primeiro
-    doc, numero = docs_medico[0]
-    numeros = {n for _d, n in docs_medico}
+    doc, numero, escrito = docs_medico[0]
+    numeros = {n for _d, n, _e in docs_medico}
     r = _perguntar(modelo, INSTRUCAO_MEDICO, doc.texto, ESQUEMA_MEDICO, avisos)
     nome = limpar_nome(r.get("nome_medico") or "")
     valor = f"{nome} - {numero}" if nome else numero
@@ -313,7 +358,27 @@ def _medico(docs_medico: list[tuple[DocumentoSeparado, str]], modelo: ModeloJSON
         ok, motivo = False, f"CRM diferente entre documentos: {', '.join(sorted(numeros))}"
     else:
         ok, motivo = bool(nome) and nome in " ".join(doc.texto.upper().split()), "Confirmar nome do médico"
-    cand["crm"].append(_campo(valor, doc, numero, ok=ok, motivo=motivo))
+    cand["crm"].append(_campo(valor, doc, escrito, ok=ok, motivo=motivo))
+
+
+def _importacao(faturas: list[tuple[DocumentoSeparado, list[Produto]]], docs: list[DocumentoSeparado],
+                modelo: ModeloJSON | None, avisos: list[str]) -> None:
+    if not faturas:
+        return
+    comprados = [item for _doc, itens in faturas for item in itens]
+    for doc, _itens in faturas:
+        frete = " O frete vem separado na fatura e não está nos itens." if importacao.tem_frete(doc.texto) else ""
+        avisos.append(f"ATENÇÃO: a fatura da pág. {doc.paginas[0].numero} é em dólar e fica fora da soma em reais.{frete}")
+    for doc in [d for d in docs if d.tipo == "orcamento"][:1]:
+        pagina = doc.paginas[0].numero
+        total = importacao.total_do_orcamento(doc)
+        avisos.append(f"Há orçamento na pág. {pagina}{f', total {total}' if total else ''}: "
+                      "é estimativa, não comprova gasto e não entra na soma.")
+        orcados = _perguntar(modelo, INSTRUCAO_NF, trecho_dos_produtos(doc.texto), ESQUEMA_NF, avisos).get("itens", [])
+        avisos.extend(importacao.comparar(orcados, comprados, pagina))
+    reais = importacao.valores_em_reais(docs)
+    avisos.append("Valores em reais que podem ser o pagamento: " + "; ".join(reais) if reais
+                  else "Não achei contrato de câmbio nem comprovante em reais: confira no processo quanto foi pago.")
 
 
 def _total_da_nota(texto: str) -> float | None:
@@ -326,12 +391,19 @@ def _produtos_nf(doc: DocumentoSeparado, modelo: ModeloJSON | None, avisos: list
     # DANFE tem "DATA DA EMISSÃO"; cupom fiscal só tem a data solta (ex. "20/04/2018 14:32:07")
     m_data = RE_EMISSAO.search(texto) or RE_DATA_HORA.search(texto) or RE_DATA.search(texto)
     data = m_data.group(1) if m_data and m_data.groups() else (m_data.group(0) if m_data else None)
+    dolar = importacao.fatura_em_dolar(texto)
+    if dolar:
+        data = importacao.data_da_fatura(texto) or data
     total_nf = _total_da_nota(texto)
     m_chave = RE_CHAVE.search(texto)
     if m_chave and not v.chave_nfe_valida(m_chave.group(1)):
         avisos.append(f"Chave de acesso da NF (pág. {doc.paginas[0].numero}) com dígito inválido: conferir leitura")
 
-    itens = _perguntar(modelo, INSTRUCAO_NF, texto, ESQUEMA_NF, avisos).get("itens", [])
+    # o modelo só precisa da tabela; se o recorte não render item nenhum, tenta com a nota inteira
+    recorte = trecho_dos_produtos(texto)
+    itens = _perguntar(modelo, INSTRUCAO_NF, recorte, ESQUEMA_NF, avisos).get("itens", [])
+    if not itens and recorte != texto:
+        itens = _perguntar(modelo, INSTRUCAO_NF, texto, ESQUEMA_NF, avisos).get("itens", [])
     soma = round(sum(float(i.get("valor_total") or 0) for i in itens), 2)
     bate_total = total_nf is not None and abs(soma - total_nf) < 0.01
     if itens and total_nf is not None and not bate_total:
@@ -363,7 +435,9 @@ def _produtos_nf(doc: DocumentoSeparado, modelo: ModeloJSON | None, avisos: list
             objeto_ressarcimento=Campo(motivo="Escolher no SICI"),
             quantidade=_campo(qtd_txt, doc, ok=ok, motivo=motivo or "Quantidade ilegível"),
             unidade=_campo((item.get("unidade") or "").upper(), doc, ok=ok, motivo=motivo),
-            valor=_campo(v.formatar_valor(tot) if tot else None, doc, ok=ok, motivo=motivo or "Valor ilegível"),
+            valor=_campo(v.formatar_valor(tot).replace("R$", "US$") if tot else None, doc, ok=False, motivo=MOTIVO_FATURA)
+            if dolar else
+            _campo(v.formatar_valor(tot) if tot else None, doc, ok=ok, motivo=motivo or "Valor ilegível"),
             data_custeio=_campo(data, doc, ok=bool(data and v.data_valida(data)), motivo="Data de emissão inválida"),
         ))
     return produtos
@@ -385,6 +459,10 @@ def _checklist(docs: list[DocumentoSeparado]) -> dict[str, Campo]:
 def _consolidar(produtos: list[Produto]) -> Valores:
     """Totais calculados por código, nunca pelo modelo."""
     por_ano: dict[str, float] = defaultdict(float)
+    em_dolar = [p for p in produtos if (p.valor.valor or "").startswith("US$")]
+    produtos = [p for p in produtos if p not in em_dolar]
+    if em_dolar and not produtos:
+        return Valores(soma_valor_despendido=Campo(motivo="Só há valores em dólar: informe o que foi pago em reais"))
     for p in produtos:
         valor = v.ler_valor(p.valor.valor)
         data = v.ler_data(p.data_custeio.valor or "")
@@ -392,12 +470,13 @@ def _consolidar(produtos: list[Produto]) -> Valores:
             continue
         por_ano[str(data.year)] += valor
     soma = round(sum(por_ano.values()), 2)
-    todos_ok = bool(produtos) and all(p.valor.situacao == Situacao.CONFERIDO for p in produtos)
+    todos_ok = not em_dolar and bool(produtos) and all(p.valor.situacao == Situacao.CONFERIDO for p in produtos)
     return Valores(
         consolidado_por_ano={ano: v.formatar_valor(t) for ano, t in sorted(por_ano.items())},
         soma_valor_despendido=Campo(
             valor=v.formatar_valor(soma) if produtos else None,
             situacao=(Situacao.CONFERIDO if todos_ok else Situacao.REVISAR) if produtos else Situacao.VAZIO,
-            motivo=None if todos_ok else "Depende de itens que precisam de revisão",
+            motivo=None if todos_ok else "Não inclui os itens em dólar" if em_dolar
+            else "Depende de itens que precisam de revisão",
         ),
     )

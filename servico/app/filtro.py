@@ -19,7 +19,7 @@ PERTINENTES = [
     r"\boficio\b", r"\bdecis", r"\bsentenca\b", r"\bliminar\b", r"peticao inicial", r"\bbloqueio\b",
     r"sisbajud", r"bacenjud", r"\balvara\b", r"nota fiscal", r"\bdanfe\b", r"\blaudo\b", r"\brelatorio\b",
     r"\breceit", r"\bprescri", r"\borcamento\b", r"\bcomprovante", r"\bdeclaracao\b", r"\bempenho\b",
-    r"\bpessoa(l|is)\b", r"\bidentidade\b", r"\brg\b", r"\bcpf\b", r"\bresidencia\b", r"\bdespacho\b",
+    r"\binvoice\b", r"proposta comercial", r"\bcambio\b", r"\bpessoa(l|is)\b", r"\bidentidade\b", r"\brg\b", r"\bcpf\b", r"\bresidencia\b", r"\bdespacho\b",
 ]
 DISPENSAVEIS = [
     r"\bcontestacao\b", r"\bapelacao\b", r"\bagravo\b", r"\bembargos\b", r"\brecurso\b", r"contrarrazoes",

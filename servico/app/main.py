@@ -17,9 +17,9 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.formparsers import MultiPartParser
 
-from . import classificador, filtro, pdf, perguntar
+from . import avaliacao, classificador, filtro, pdf, perguntar
 from .armazenamento import Armazenamento
-from .extrator import extrair
+from .extrator import consultas_previstas, extrair, paginas_para_reler
 from .llm import ModeloJSON, Ollama
 from .modelos import Ignorado, Marcador
 
@@ -44,16 +44,53 @@ class Pergunta(BaseModel):
     resposta_anterior: str = Field("", max_length=4000)
 
 
-def ler(conteudo: bytes, tudo: bool = False) -> tuple[list, list[dict]]:
+def ler(conteudo: bytes, tudo: bool = False, avanco=None) -> tuple[list, list[dict]]:
     """Páginas lidas e documentos deixados de fora (com `tudo`, nenhum fica de fora)."""
     fora = [] if tudo else filtro.ignorados(conteudo)
-    return pdf.ler_paginas(conteudo, {n for d in fora for n in d["paginas"]}), fora
+    avisar = (lambda feito, total: avanco("leitura", feito, total)) if avanco else None
+    return pdf.ler_paginas(conteudo, {n for d in fora for n in d["paginas"]}, avisar), fora
 
 
-def processar_pdf(conteudo: bytes, modelo: ModeloJSON | None, lido: tuple[list, list[dict]] | None = None) -> dict:
-    paginas, fora = lido or ler(conteudo)
+class Cronometro:
+    """Passa as chamadas ao modelo adiante e mede cada uma."""
+
+    def __init__(self, modelo: ModeloJSON, avisar=None):
+        self.modelo, self.chamadas, self.segundos = modelo, 0, {}
+        self.avisar = avisar  # avisar(consultas já feitas)
+
+    def extrair(self, instrucao: str, texto: str, esquema: dict) -> dict:
+        campos = esquema.get("properties", {})
+        etapa = "ia_notas_s" if "itens" in campos else "ia_medico_s" if "nome_medico" in campos else "ia_autor_s"
+        inicio = time.perf_counter()
+        try:
+            return self.modelo.extrair(instrucao, texto, esquema)
+        finally:
+            self.chamadas += 1
+            self.segundos[etapa] = self.segundos.get(etapa, 0) + time.perf_counter() - inicio
+            if self.avisar:
+                self.avisar(self.chamadas)
+
+
+def processar_pdf(conteudo: bytes, modelo: ModeloJSON | None, lido: tuple[list, list[dict]] | None = None,
+                  avanco=None) -> dict:
+    inicio = time.perf_counter()
+    paginas, fora = lido or ler(conteudo, avanco=avanco)
+    leitura = time.perf_counter() - inicio
     docs = classificador.separar(paginas, pdf.sumario(conteudo))
-    resultado = extrair(docs, modelo, pdf.numero_do_carimbo(conteudo))
+    pdf.reler_com_ocr(conteudo, paginas_para_reler(docs))
+    cronometro = None
+    if modelo is not None:
+        previstas = consultas_previstas(docs)
+        avisar = (lambda feitas: avanco("ia", feitas, max(previstas, feitas))) if avanco else None
+        if avisar:
+            avisar(0)
+        cronometro = Cronometro(modelo, avisar)
+    resultado = extrair(docs, cronometro, pdf.numero_do_carimbo(conteudo))
+    resultado.tempos = {
+        "leitura_s": round(leitura, 1), "paginas": len(paginas), "paginas_ocr": sum(p.ocr for p in paginas),
+        "chamadas_ia": cronometro.chamadas if cronometro else 0,
+        **{k: round(s, 1) for k, s in (cronometro.segundos.items() if cronometro else ())},
+    }
     resultado.indice = [Marcador(titulo=t, inicio=p) for t, p in pdf.documentos_do_indice(conteudo)]
     if fora:
         total = sum(len(d["paginas"]) for d in fora)
@@ -80,6 +117,24 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
     # texto das páginas, para o chat: só na memória, some ao desligar o agente
     textos: dict[str, list] = {}
 
+    # progresso do que está sendo lido: só contagens, na memória
+    andamento: dict[str, dict] = {}
+
+    def acompanhar(id_: str, inicio: float):
+        def avanco(etapa: str, feito: int, total: int) -> None:
+            # as páginas valem os primeiros 35% da barra; o modelo, o resto
+            base, peso = (0, 35) if etapa == "leitura" else (35, 64)
+            andamento[id_] = {"etapa": etapa, "feito": feito, "total": total, "inicio": inicio,
+                              "percentual": base + round(peso * feito / max(total, 1))}
+        return avanco
+
+    def com_andamento(item: dict) -> dict:
+        a = andamento.get(item["id"])
+        if a and item["situacao"] == "processando":
+            item["andamento"] = {k: v for k, v in a.items() if k != "inicio"}
+            item["andamento"]["segundos"] = int(time.perf_counter() - a["inicio"])
+        return item
+
     def esquecer_textos() -> None:
         """Descarta o texto do que já foi validado, limpo ou venceu."""
         vivos = {p["id"] for p in store.listar()}
@@ -99,16 +154,23 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
                 if not store.buscar(id_):  # apagado pelo "Limpar fila e histórico"
                     continue
                 store.atualizar(id_, "processando")
-                lido = ler(conteudo, tudo)
-                resultado = processar_pdf(conteudo, obter_modelo(), lido)
+                inicio = time.perf_counter()
+                avanco = acompanhar(id_, inicio)
+                lido = ler(conteudo, tudo, avanco)
+                leitura = time.perf_counter() - inicio
+                resultado = processar_pdf(conteudo, obter_modelo(), lido, avanco)
+                resultado["tempos"]["leitura_s"] = round(leitura, 1)  # aqui a leitura foi feita antes
+                resultado["tempos"]["total_s"] = round(time.perf_counter() - inicio, 1)
                 textos[id_] = lido[0]
                 while len(textos) > MAX_TEXTOS:
                     textos.pop(next(iter(textos)))
                 store.atualizar(id_, "pronto", numero_sei=resultado["numero_sei"], resultado=resultado)
-                store.auditar(resultado["numero_sei"], "extraido", {"documentos": len(resultado["documentos"])})
+                store.auditar(resultado["numero_sei"], "extraido",
+                              {"documentos": len(resultado["documentos"]), **resultado["tempos"]})
             except Exception as e:  # noqa: BLE001 - registrar qualquer falha e seguir a fila
                 store.atualizar(id_, "erro", erro=type(e).__name__ + ": " + str(e)[:300])
             finally:
+                andamento.pop(id_, None)
                 esquecer_textos()
                 del conteudo
                 fila.task_done()
@@ -165,7 +227,7 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
     @app.get("/processos", dependencies=[Depends(so_extensao)])
     def listar() -> list[dict]:
         expurgar()
-        return store.listar()
+        return [com_andamento(p) for p in store.listar()]
 
     @app.delete("/processos", dependencies=[Depends(so_extensao)])
     def limpar() -> dict:
@@ -187,7 +249,21 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
         item = store.buscar(chave)
         if not item:
             raise HTTPException(404, "Processo não encontrado")
-        return item
+        item["avaliacoes"] = store.avaliacoes_de(item["id"])
+        return com_andamento(item)
+
+    @app.post("/processos/{chave:path}/avaliar", dependencies=[Depends(so_extensao)])
+    def avaliar(chave: str, a: avaliacao.Avaliacao) -> dict:
+        item = store.buscar(chave)
+        if not item:
+            raise HTTPException(404, "Processo não encontrado")
+        documento = a.documento if a.documento in avaliacao.DOCUMENTOS else None
+        store.avaliar(item["id"], a.campo, a.situacao, documento, a.veredito, a.motivo)
+        return {"ok": True}
+
+    @app.get("/avaliacoes/placar", dependencies=[Depends(so_extensao)])
+    def placar() -> dict:
+        return avaliacao.placar(store.avaliacoes())
 
     @app.post("/processos/{chave:path}/validado", dependencies=[Depends(so_extensao)])
     def validado(chave: str, resumo: dict | None = None) -> dict:
