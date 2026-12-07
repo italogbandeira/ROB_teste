@@ -3,7 +3,7 @@
 ácido ursodesoxicólico;150 mg;comprimido;Especializado;A05AA02;1B;26
 ácido ursodesoxicólico;300 mg;comprimido;Especializado;A05AA02;1B;26
 alfa-agalsidase;1 mg/mL;solução injetável;Especializado;A16AB03;1A;26
-alfa-alglicosidade;50 mg;pó para solução injetável;Especializado;A16AB07;1A;26
+alfa-alglicosidase;50 mg;pó para solução injetável;Especializado;A16AB07;1A;26
 alfacerliponase;30 mg/mL;solução para infusão;Especializado;A16AB17;1A;26
 alfaelosulfase;5 mg;solução injetável;Especializado;A16AB12;1A;26
 alfataliglicerase;200 U;pó para solução injetável;Especializado;A16AB11;1A;26
@@ -20,7 +20,7 @@ carvão vegetal ativado;-;pó para suspensão oral;Básico;A07BA01;;27
 cloridrato de metformina;500 mg;comprimido;Básico;A10BA02;;28
 cloridrato de metformina;850 mg;comprimido;Básico;A10BA02;;28
 cloridrato de metoclopramida;10 mg;comprimido;Básico;A03FA01;;28
-cloridrato de metoclopramida;5 mg/ mL;solução injetável;Básico;A03FA01;;28
+cloridrato de metoclopramida;5 mg/mL;solução injetável;Básico;A03FA01;;28
 cloridrato de metoclopramida;4 mg/mL;solução oral;Básico;A03FA01;;28
 cloridrato de ondansetrona;4 mg;comprimido;Básico;A04AA01;;28
 cloridrato de ondansetrona;4 mg;comprimido orodispersível;Básico;A04AA01;;28
@@ -53,7 +53,7 @@ insulina humana regular;100 UI/mL;solução injetável;Básico;A10AC01;;31
 lactulose;667 mg/mL;xarope;Básico;A06AD11;;31
 laronidase;0,58 mg/mL;solução injetável;Especializado;A16AB05;1A;31
 mesalazina;400 mg;comprimido;Especializado;A07EC02;2;31
-mesalazina;500 mg;comprimido de libera ção prolongada;Especializado;A07EC02;;31
+mesalazina;500 mg;comprimido de liberação prolongada;Especializado;A07EC02;2;31
 mesalazina;800 mg;comprimido;Especializado;A07EC02;2;31
 mesalazina;250 mg;supositório retal;Especializado;A07EC02;2;31
 mesalazina;500 mg;supositório retal;Especializado;A07EC02;2;31
@@ -111,7 +111,7 @@ eltrombopague olamina;25 mg;comprimido;Especializado;B02BX05;1B;36
 eltrombopague olamina;50 mg;comprimido;Especializado;B02BX05;1B;36
 emicizumabe;60 mg/0,4 mL;solução injetável;Estratégico;B02BX06;;36
 emicizumabe;30 mg/mL;solução injetável;Estratégico;B02BX06;;36
-emicizumabe;105 mg/ 0,7 mL;solução injetável;Estratégico;B02BX06;;36
+emicizumabe;105 mg/0,7 mL;solução injetável;Estratégico;B02BX06;;36
 emicizumabe;150 mg/mL;solução injetável;Estratégico;B02BX06;;36
 enoxaparina sódica;40 mg/0,4 mL;solução injetável;Especializado;B01AB05;1A;36
 enoxaparina sódica;60 mg/0,6 mL;solução injetável;Especializado;B01AB05;1A;36
@@ -267,9 +267,9 @@ sulfadiazina de prata;10 mg/g (1%);creme;Básico;D06BA01;;49
 acetato de medroxiprogesterona;50 mg/mL;suspensão injetável;Básico;G03AC06;;50
 acetato de medroxiprogesterona;150 mg/mL;suspensão injetável;Básico;G03AC06;;50
 acetato de medroxiprogesterona;10 mg;comprimido;Básico;G03DA02;;50
-acetato de medroxiprogesterona + cipionato de estradiol;25 mg/0,5 mL + 5 mg/ 0,5 mL;suspensão injetável;Básico;G03AA17;;50
+acetato de medroxiprogesterona + cipionato de estradiol;25 mg/0,5 mL + 5 mg/0,5 mL;suspensão injetável;Básico;G03AA17;;50
 acetato de ciproterona;50 mg;comprimido;Especializado;G03HA01;1B;50
-algestona acetofenida + enantato de estradiol;150 mg/mL + 10 mg/ mL;solução injetável;Básico;G03F;;50
+algestona acetofenida + enantato de estradiol;150 mg/mL + 10 mg/mL;solução injetável;Básico;G03F;;50
 cabergolina;0,5 mg;comprimido;Especializado;"G02CB03;N04BC06";1A;50
 citrato de sildenafila;20 mg;comprimido;Especializado;G04BE03;1A;51
 citrato de sildenafila;25 mg;comprimido;Especializado;G04BE03;1A;51
@@ -340,7 +340,7 @@ somatropina;24 UI;solução injetável;Especializado;H01AC01;1A;57
 somatropina;24 UI;pó para solução injetável;Especializado;H01AC01;1A;57
 somatropina;30 UI;pó para solução injetável;Especializado;H01AC01;1A;57
 somatropina;30 UI;solução injetável;Especializado;H01AC01;1A;57
-succinato sódico de metil prednisolona;500 mg;pó para solução injetável;Especializado;H02AB04;;57
+succinato sódico de metilprednisolona;500 mg;pó para solução injetável;Especializado;H02AB04;2;57
 succinato sódico de hidrocortisona;100 mg;pó para solução injetável;Básico;H02AB09;;57
 succinato sódico de hidrocortisona;500 mg;pó para solução injetável;Básico;H02AB09;;57
 tiamazol;5 mg;comprimido;Básico;H03BB02;;57
@@ -409,7 +409,7 @@ doxiciclina;100 mg;comprimido solúvel;Estratégico;J01AA02;;64
 efavirenz;600 mg;comprimido;Estratégico;J05AG03;;65
 efavirenz;200 mg;cápsula;Estratégico;J05AG03;;65
 efavirenz;30 mg/mL;solução oral;Estratégico;J05AG03;;65
-elbasvir + grazoprevir monidratado;50 mg + 100 mg;comprimido;Estratégico;J05AP54;;65
+elbasvir + grazoprevir monoidratado;50 mg + 100 mg;comprimido;Estratégico;J05AP54;;65
 enfuvirtida;90 mg/mL;pó para solução injetável;Estratégico;J05AX07;;65
 entecavir;0,5 mg;comprimido;Estratégico;J05AF10;;65
 entecavir;1 mg;comprimido;Estratégico;J05AF10;;65
@@ -420,7 +420,7 @@ estolato de eritromicina;50 mg/mL;suspensão oral;Básico e Estratégico;J01FA01
 etionamida;250 mg;comprimido;Estratégico;J04AD03;;66
 etravirina;100 mg;comprimido;Estratégico;J05AG04;;66
 etravirina;200 mg;comprimido;Estratégico;J05AG04;;66
-fenoximetilpenicili na potássica;80.000 UI/mL;pó para solução oral;Estratégico;J01CE02;;66
+fenoximetilpenicilina potássica;80.000 UI/mL;pó para solução oral;Estratégico;J01CE02;;66
 flucitosina;250 mg;cápsula;Estratégico;J02AX01;;66
 flucitosina;500 mg;cápsula;Estratégico;J02AX01;;66
 fluconazol;150 mg;cápsula;Básico;J02AC01;;66
@@ -459,7 +459,7 @@ itraconazol;10 mg/mL;solução oral;Básico;J02AC02;;69
 itraconazol;100 mg;cápsula;Básico e Estratégico;J02AC02;;69
 lamivudina;10 mg/mL;solução oral;Estratégico;J05AF05;;70
 lamivudina;150 mg;comprimido;Estratégico;J05AF05;;70
-ledipasvir + sofosbovir;90 mg + 100 mg;comprimido;Estratégico;J05AP51;;70
+ledipasvir + sofosbuvir;90 mg + 100 mg;comprimido;Estratégico;J05AP51;;70
 levofloxacino;250 mg;comprimido;Estratégico;J01MA12;;70
 levofloxacino;500 mg;comprimido;Estratégico;J01MA12;;70
 linezolida;600 mg;comprimido;Estratégico;J01XX08;;70
@@ -499,18 +499,18 @@ ritonavir;100 mg;comprimido;Estratégico;J05AE03;;73
 sofosbuvir;400 mg;comprimido;Estratégico;J05AP08;;73
 sofosbuvir + velpatasvir;400 mg + 100 mg;comprimido;Estratégico;J05AP55;;73
 sofosbuvir + velpatasvir + voxilaprevir;400 mg + 100 mg + 100 mg;comprimido;Estratégico;J05AP56;;73
-soro antiaracnídico (Loxosceles, Phoneutria e Tityus);cada mL contém imunoglobulinas que neutralizam, no mínimo, 1,5 Dose Mínima Mortal (DMM) de veneno de Tityus serrulatus (1,5 DMM/mL), 1,5 DMM de veneno de Phoneutria nigriventer (1,5 DMM/mL) e 15 DMN (Dose Mínima Necrosante) de veneno de Loxosceles gaucho (15 DMN/ mL);solução injetável;Estratégico;J06AA;;73
+soro antiaracnídico (Loxosceles, Phoneutria e Tityus);cada mL contém imunoglobulinas que neutralizam, no mínimo, 1,5 Dose Mínima Mortal (DMM) de veneno de Tityus serrulatus (1,5 DMM/mL), 1,5 DMM de veneno de Phoneutria nigriventer (1,5 DMM/mL) e 15 DMN (Dose Mínima Necrosante) de veneno de Loxosceles gaucho (15 DMN/mL);solução injetável;Estratégico;J06AA;;73
 soro antibotrópico (pentavalente);cada mL contém imunoglobulinas (IgG) que neutralizam, no mínimo, 5 mg de veneno de Bothrops jararaca (5 mg/mL);solução injetável;Estratégico;J06AA03;;74
-soro antibotrópico (pentavalente) e anticrotálico;cada mL contém imunoglobulinas que neutralizam, no mínimo, 5 mg de veneno de Bothrops jararaca e a 1,5 mg de veneno de Crotalus durissus terrifcus (5 mg/ mL e 1,5 mg/mL);solução injetável;Estratégico;J06AA03;;74
+soro antibotrópico (pentavalente) e anticrotálico;cada mL contém imunoglobulinas que neutralizam, no mínimo, 5 mg de veneno de Bothrops jararaca e a 1,5 mg de veneno de Crotalus durissus terrificus (5 mg/mL e 1,5 mg/mL);solução injetável;Estratégico;J06AA03;;74
 soro antibotrópico (pentavalente) e antilaquético;cada mL contém imunoglobulinas que neutralizam, no mínimo, 5 mg de veneno de Bothrops jararaca e 3 mg de veneno de Lachesis muta (5 mg/mL e 3 mg/mL);solução injetável;Estratégico;J06AA03;;74
-soro antibotulínico AB (bivalente);cada mL contém imunoglobulinas que neutralizam, no mínimo, 375 UI de toxinabutolínica tipo A e 275 UI de toxina butolínica tipo B (375 UI/mL e 275 UI/mL);solução injetável;Estratégico;J06AA04;;74
-soro anticrotálico;cada mL contém imunoglobulinas que neutralizam, no mínimo, 1,5 mg de veneno Crotalus durissus terrificus (1,5 mg/ mL);solução injetável;Estratégico;J06AA03;;75
+soro antibotulínico AB (bivalente);cada mL contém imunoglobulinas que neutralizam, no mínimo, 375 UI de toxina botulínica tipo A e 275 UI de toxina botulínica tipo B (375 UI/mL e 275 UI/mL);solução injetável;Estratégico;J06AA04;;74
+soro anticrotálico;cada mL contém imunoglobulinas que neutralizam, no mínimo, 1,5 mg de veneno Crotalus durissus terrificus (1,5 mg/mL);solução injetável;Estratégico;J06AA03;;75
 soro antidiftérico;cada mL contém imunoglobulinas que neutralizam, no mínimo, 1.000 UI de toxina diftérica (1.000 UI/mL);solução injetável;Estratégico;J06AA01;;75
 soro antielapídico (bivalente);cada mL contém imunoglobulinas que neutralizam, no mínimo, 1,5 mg de veneno de Micrurus frontalis (1,5 mg/mL);solução injetável;Estratégico;J06AA03;;75
 soro antiescorpiônico;cada mL contém imunoglobulinas que neutralizam, no mínimo 1,5 DMM (Dose Mínima Mortal) de veneno de Tityus serrulatus (1,5 DMM/mL);solução injetável;Estratégico;J06AA;;75
 soro antilonômico;cada mL contém imunoglobulinas que neutralizam, no mínimo, 0,35 mg de veneno de Lonomia obliqua (0,35 mg/mL);solução injetável;Estratégico;J06AA;;76
 soro antiloxoscélico (trivalente);cada mL contém imunoglobulinas que neutralizam, no mínimo, 15 DMN (Dose Mínima Necrosante) de veneno de aranhas das espécies Loxosceles laeta, Loxosceles gaucho e Loxosceles intermedia (15 DMN/mL);solução injetável;Estratégico;J06AA;;76
-soro antirrábico;cada mL contém imonoglobulinas que neutralizam, no mínimo, 200 UI de vírus da raiva (200 UI/mL);solução injetável;Estratégico;J06AA06;;76
+soro antirrábico;cada mL contém imunoglobulinas que neutralizam, no mínimo, 200 UI de vírus da raiva (200 UI/mL);solução injetável;Estratégico;J06AA06;;76
 soro antitetânico;cada mL contém imunoglobulinas que neutralizam, no mínimo, 1.000 UI de toxina tetânica;solução injetável;Estratégico;J06AA02;;76
 sulfadiazina;500 mg;comprimido;Estratégico;J01EC02;;76
 sulfametoxazol + trimetoprima;40 mg/mL + 8 mg/mL;suspensão oral;Básico;J01EE01;;77
@@ -556,7 +556,7 @@ vacina sarampo, caxumba, rubéola;-;pó para solução injetável;Estratégico;J
 vacina sarampo, caxumba, rubéola e varicela (atenuada);-;pó para solução injetável;Estratégico;J07BD54;;82
 vacina varicela (atenuada);-;pó para solução injetável;Estratégico;J07BK01;;82
 voriconazol;200 mg;comprimido;Estratégico;J02AC03;;83
-voriconazol;200 mg;pó liófilizado para injetável;Estratégico;J02AC03;;83
+voriconazol;200 mg;pó liofilizado para injetável;Estratégico;J02AC03;;83
 zanamivir;5 mg;pó para inalação oral;Estratégico;J05AH01;;83
 zidovudina;100 mg;cápsula;Estratégico;J05AF01;;83
 zidovudina;10 mg/mL;solução injetável;Estratégico;J05AF01;;83
@@ -577,9 +577,9 @@ alfainterferona 2b;3.000.000 UI;pó para solução injetável;Especializado;L03A
 alfainterferona 2b;5.000.000 UI;pó para solução injetável;Especializado;L03AB05;1B;85
 alfainterferona 2b;10.000.000 UI;pó para solução injetável;Especializado;L03AB05;1B;85
 alfapeginterferona 2a;180 microgramas;solução injetável;Estratégico;L03AB11;;85
-alfapeginterferona 2b;118,4 microgramas (80 microgra mas/0,5 mL após reconstituição);pó para solução injetável;Estratégico;L03AB10;;85
-alfapeginterferona 2b;148 microgramas (100 microgra mas/0,5 mL após reconstituição);pó para solução injetável;Estratégico;L03AB10;;85
-alfapeginterferona 2b;177,6 microgramas (120 microgra mas/0,5 mL após reconstituição);pó para solução injetável;Estratégico;L03AB10;;85
+alfapeginterferona 2b;118,4 microgramas (80 microgramas/0,5 mL após reconstituição);pó para solução injetável;Estratégico;L03AB10;;85
+alfapeginterferona 2b;148 microgramas (100 microgramas/0,5 mL após reconstituição);pó para solução injetável;Estratégico;L03AB10;;85
+alfapeginterferona 2b;177,6 microgramas (120 microgramas/0,5 mL após reconstituição);pó para solução injetável;Estratégico;L03AB10;;85
 azatioprina;50 mg;comprimido;Especializado;L04AX01;2;85
 baricitinibe;2 mg;comprimido;Especializado;L04AF02;1A;85
 baricitinibe;4 mg;comprimido;Especializado;L04AF02;1A;85
@@ -619,7 +619,7 @@ micofenolato de sódio;180 mg;comprimido;Especializado;L04AA06;1A;88
 micofenolato de sódio;360 mg;comprimido;Especializado;L04AA06;1A;88
 natalizumabe;20 mg/mL;solução injetável;Especializado;L04AG03;1A;88
 ravulizumabe;100 mg/mL;solução para diluição para infusão;Especializado;L04AJ02;1A;88
-risanquizumabe;75 mg/ 0,83 mL;solução injetável;Especializado;L04AC18;;88
+risanquizumabe;75 mg/0,83 mL;solução injetável;Especializado;L04AC18;1A;88
 rituximabe;10 mg/mL;solução para diluição para infusão;Especializado;L01FA01;1A;89
 secuquinumabe;150 mg/mL;solução injetável;Especializado;L04AC10;1A;89
 sirolimo;1 mg;comprimido;Especializado;L04AH01;1A;89
@@ -651,7 +651,7 @@ ibuprofeno;50 mg/mL;suspensão oral;Básico;M01AE01;;91
 naproxeno;250 mg;comprimido;Especializado;M01AE02;2;92
 naproxeno;500 mg;comprimido;Especializado;M01AE02;2;92
 nusinersena;2,4 mg/mL;solução injetável;Especializado;M09AX07;1A;92
-onasemnogeno abeparvoveque;2,0 x 1013 gv/mL;suspensão injetável;Especializado;M09AX09;1A;92
+onasemnogeno abeparvoveque;2,0 x 10^13 gv/mL;suspensão injetável;Especializado;M09AX09;1A;92
 pamidronato dissódico;60 mg;pó para solução injetável;Especializado;M05BA03;2;92
 penicilamina;250 mg;cápsula;Especializado;M01CC01;1B;92
 risdiplam;0,75 mg/mL;pó para solução oral;Especializado;M09AX10;1A;92
@@ -696,7 +696,7 @@ cloridrato de donepezila;10 mg;comprimido;Especializado;N06DA02;1A;95
 cloridrato de fluoxetina;20 mg;cápsula;Básico;N06AB03;;95
 cloridrato de fluoxetina;20 mg;comprimido;Básico;N06AB03;;95
 cloridrato de lidocaína;100 mg/mL (10%);solução spray;Básico;N01BB02;;96
-cloridrato de lidocaína + glicose;50 mg/mL + 75 mg/ mL (5% + 7,5%);solução injetável;Básico;N01BB52;;96
+cloridrato de lidocaína + glicose;50 mg/mL + 75 mg/mL (5% + 7,5%);solução injetável;Básico;N01BB52;;96
 cloridrato de lidocaína + hemitartarato de epinefrina;2% + 1:200.000 (20 mg + 20 mcg/mL);solução injetável;Básico;N01BB52;;96
 cloridrato de lidocaína + hemitartarato de epinefrina;2% + 1:80.000 (20 mg + 12,5 mcg/mL);solução injetável;Básico;N01BB52;;96
 cloridrato de lidocaína + hemitartarato de epinefrina;1% + 1:200.000 (10 mg + 20 mcg/mL);solução injetável;Básico;N01BB52;;96
@@ -846,8 +846,8 @@ dipropionato de beclometasona;250 mcg/dose;solução aerossol;Básico;R03BA01;;1
 dipropionato de beclometasona;200 mcg/dose;cápsula para inalação oral;Básico;R03BA01;;109
 dipropionato de beclometasona;400 mcg/dose;pó para inalação oral;Básico;R03BA01;;109
 dipropionato de beclometasona;400 mcg/dose;cápsula para inalação oral;Básico;R03BA01;;109
-elexacaftor/tezacaftor/ ivacaftor + ivacaftor;50 mg/25 mg/37,5 mg + 75 mg;comprimido;Especializado;R07AX32;;109
-elexacaftor/tezacaftor/ ivacaftor + ivacaftor;100 mg/50 mg/75 mg + 150 mg;comprimido;Especializado;R07AX32;;109
+elexacaftor/tezacaftor/ivacaftor + ivacaftor;50 mg/25 mg/37,5 mg + 75 mg;comprimido;Especializado;R07AX32;1A;109
+elexacaftor/tezacaftor/ivacaftor + ivacaftor;100 mg/50 mg/75 mg + 150 mg;comprimido;Especializado;R07AX32;1A;109
 fosfato de codeína;3 mg/mL;solução oral;Especializado;R05DA04;2;109
 fosfato de codeína;30 mg;comprimido;Especializado;R05DA04;2;109
 fosfato de codeína;60 mg;comprimido;Especializado;R05DA04;2;109
@@ -861,9 +861,9 @@ fumarato de formoterol + budesonida;12 mcg + 400 mcg;pó inalatório;Especializa
 ivacaftor;150 mg;comprimido;Especializado;R07AX02;1A;110
 loratadina;1 mg/mL;xarope;Básico;R06AX13;;110
 loratadina;10 mg;comprimido;Básico;R06AX13;;110
-maleato de dexclorfeni ramina;2 mg;comprimido;Básico;R06AB02;;110
-maleato de dexclorfeni ramina;0,4 mg/mL;solução oral;Básico;R06AB02;;110
-maleato de dexclorfeni ramina;0,4 mg/mL;xarope;Básico;R06AB02;;110
+maleato de dexclorfeniramina;2 mg;comprimido;Básico;R06AB02;;110
+maleato de dexclorfeniramina;0,4 mg/mL;solução oral;Básico;R06AB02;;110
+maleato de dexclorfeniramina;0,4 mg/mL;xarope;Básico;R06AB02;;110
 mepolizumabe;40 mg/0,4 mL;solução injetável;Especializado;R03DX09;1B;111
 mepolizumabe;100 mg;pó para solução injetável;Especializado;R03DX09;1B;111
 mepolizumabe;100 mg/mL;solução injetável;Especializado;R03DX09;1B;111
@@ -901,7 +901,7 @@ travoprosta;0,04 mg/mL (0,004%);solução oftálmica;Especializado;S01EE04;1A;11
 água para injetáveis;-;solução injetável 500 mL;Insumos (Básico);V07AB;;114
 agulha para caneta aplicadora de insulina;-;-;Insumos (Básico);NC;;114
 caneta para aplicação de insulina;-;-;Insumos (Básico);NC;;114
-cloridrato de hidroxocoba lamina;5 g;pó para solução injetável;Estratégico;V03AB33;;114
+cloridrato de hidroxocobalamina;5 g;pó para solução injetável;Estratégico;V03AB33;;114
 cloridrato de naloxona;0,4 mg/mL;solução injetável;Básico;V03AB15;;114
 cloridrato de protamina;10 mg/mL;solução injetável;Básico;V03AB14;;114
 cloridrato de sevelâmer;800 mg;comprimido;Especializado;V03AE02;1A;115

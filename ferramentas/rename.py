@@ -21,10 +21,41 @@ RE_ATC = re.compile(r"^[A-Z]\d{2}(?:[A-Z]{1,2}(?:\d{2})?)?\*?$")
 SAIDA = Path(__file__).resolve().parent.parent / "servico" / "app" / "dados" / "rename.csv"
 
 
+# Erros que estão impressos na própria publicação (conferidos na página). Cada troca é exata e
+# visível aqui, para quem quiser comparar com o original. Rever a cada edição nova.
+ERROS_DA_PUBLICACAO = {
+    "terrifcus": "terrificus",
+    "imonoglobulinas": "imunoglobulinas",
+    "alfa-alglicosidade": "alfa-alglicosidase",
+    "monidratado": "monoidratado",
+    "liófilizado": "liofilizado",
+    "butolínica": "botulínica",
+    "toxinabotulínica": "toxina botulínica",
+    "sofosbovir": "sofosbuvir",
+}
+
+
+def expoentes(pagina: "fitz.Page", celula, texto: str) -> str:
+    """Número sobrescrito (10¹³) sai colado como 1013: marca com ^."""
+    for bloco in pagina.get_text("dict", clip=celula)["blocks"]:
+        for linha in bloco.get("lines", []):
+            antes = ""
+            for trecho in linha["spans"]:
+                if trecho["flags"] & fitz.TEXT_FONT_SUPERSCRIPT and trecho["text"].strip().isdigit() and antes.endswith("10"):
+                    expoente = trecho["text"].strip()
+                    texto = texto.replace(f"10{expoente}", f"10^{expoente}")
+                antes = (antes + trecho["text"]).rstrip()
+    return texto
+
+
 def limpar(texto: str) -> str:
-    texto = texto.replace("​", "").replace("­", "")
+    # o hífen invisível marca palavra partida no fim da linha: junta sem espaço
+    texto = re.sub("\u00ad\\s*", "", texto.replace("\u200b", ""))
     texto = re.sub(r"(\w)-\n(\w)", r"\1-\2", texto)
-    return " ".join(texto.split())
+    texto = " ".join(texto.split()).replace("/ ", "/")  # "mg/ mL" é só quebra de linha
+    for errado, certo in ERROS_DA_PUBLICACAO.items():
+        texto = texto.replace(errado, certo)
+    return texto
 
 
 def paginas_entre(doc, inicio: str, fim: str) -> list[int]:
@@ -46,7 +77,7 @@ def linhas_das_tabelas(doc, paginas: list[int]):
         pagina = doc[i]
         for tabela in pagina.find_tables().tables:
             for linha in tabela.rows:
-                celulas = [limpar(pagina.get_text("text", clip=c)) if c else "" for c in linha.cells]
+                celulas = [expoentes(pagina, c, limpar(pagina.get_text("text", clip=c))) if c else "" for c in linha.cells]
                 if len(celulas) < 5 or "Denomina" in celulas[0] or not any(celulas[1:]):
                     continue
                 nome = celulas[0] or nome
