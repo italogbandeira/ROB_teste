@@ -39,6 +39,17 @@ RE_REQUERIDO = re.compile(r"em face d[oae]s?\s+(UNI[AÃ]O|ESTADO DE PERNAMBUCO|M
 RE_DOLAR = re.compile(r"\bUS\s?\$|\bUSD\b|\bU\$S?(?![A-Za-z])|\bd[oó]lar(?:es)?\b", re.I)
 MOTIVO_DOLAR = "O documento fala em dólar: confira a moeda. O programa não converte, o número está como foi lido"
 MOTIVO_FATURA = "Valor em dólar: fica fora da soma em reais. Use o que foi pago em reais (câmbio ou comprovante)"
+# cobrança que não é medicamento nem insumo: não vira produto nem entra na soma
+RE_SERVICO = re.compile(r"\b(?:ass?ess?oria|consultoria|honor[aá]rios?|servi[cç]os?|despacho|desembara[cç]o|"
+                        r"intermedia[cç][aã]o|corretagem|comiss[aã]o|frete|seguro|taxas?|impostos?)\b", re.I)
+RE_TEM_DOSE = re.compile(r"\d\s*(?:mg|mcg|g|ml|ui)\b", re.I)
+
+
+def e_servico(nome: str) -> bool:
+    """Com dose no nome é o remédio, mesmo que a linha cite frete ou serviço."""
+    return bool(RE_SERVICO.search(nome)) and not RE_TEM_DOSE.search(nome)
+
+
 RE_TITULO = re.compile(r"^(?:DR\(A\)|DRA|DR|DOUTORA|DOUTOR|DOUTOR\(A\)|SRA|SR|PROF)\.?\s+", re.I)
 
 
@@ -175,6 +186,7 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
     docs_medico: list[tuple[DocumentoSeparado, str, str]] = []  # documento, número, como está escrito
     notas: list[cruzamento.Nota] = []
     em_dolar: list[tuple[int, list[Produto]]] = []
+    servicos: list[str] = []  # valores deixados de fora por serem serviço
     faturas: list[tuple[DocumentoSeparado, list[Produto]]] = []  # compradas em dólar
 
     for doc in docs:
@@ -219,7 +231,7 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
                 docs_medico.append((doc, v.digitos(m.group(1)), m.group(1)))
 
         if doc.tipo == "nota_fiscal":
-            itens = _produtos_nf(doc, modelo, avisos)
+            itens = _produtos_nf(doc, modelo, avisos, servicos)
             produtos.extend(itens)
             if importacao.fatura_em_dolar(texto):
                 faturas.append((doc, itens))  # fora do cruzamento: os comprovantes são em reais
@@ -242,6 +254,12 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
                 item.valor.situacao, item.valor.motivo = Situacao.REVISAR, MOTIVO_DOLAR
 
     _importacao(faturas, docs, modelo, avisos)
+    valores = _consolidar(produtos)
+    if servicos:  # para ninguém usar a soma sem saber o que ficou de fora
+        soma = valores.soma_valor_despendido
+        if soma.valor:
+            soma.situacao = Situacao.REVISAR
+        soma.motivo = f"Não inclui serviço ({'; '.join(servicos)}): confira" + (f". {soma.motivo}" if soma.motivo else "")
 
     triagem = Triagem(
         cpf_autor=_escolher(cand["cpf_autor"], "CPF"),
@@ -268,7 +286,7 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
         documentos=[Documento(tipo=d.tipo, paginas=[p.numero for p in d.paginas], ocr=d.ocr) for d in docs],
         triagem=triagem,
         farmaceutico=farm,
-        valores=_consolidar(produtos),
+        valores=valores,
         avisos=avisos,
     )
 
@@ -386,7 +404,8 @@ def _total_da_nota(texto: str) -> float | None:
     return v.ler_valor(m.group(1)) if m else None
 
 
-def _produtos_nf(doc: DocumentoSeparado, modelo: ModeloJSON | None, avisos: list[str]) -> list[Produto]:
+def _produtos_nf(doc: DocumentoSeparado, modelo: ModeloJSON | None, avisos: list[str],
+                 servicos: list[str]) -> list[Produto]:
     texto = doc.texto
     # DANFE tem "DATA DA EMISSÃO"; cupom fiscal só tem a data solta (ex. "20/04/2018 14:32:07")
     m_data = RE_EMISSAO.search(texto) or RE_DATA_HORA.search(texto) or RE_DATA.search(texto)
@@ -408,6 +427,16 @@ def _produtos_nf(doc: DocumentoSeparado, modelo: ModeloJSON | None, avisos: list
     bate_total = total_nf is not None and abs(soma - total_nf) < 0.01
     if itens and total_nf is not None and not bate_total:
         avisos.append(f"Soma dos itens da NF (R$ {soma:.2f}) diferente do total da nota (R$ {total_nf:.2f})")
+
+    # só agora: o serviço faz parte do total da nota e já entrou na conferência acima
+    for item in [i for i in itens if e_servico(i.get("produto") or "")]:
+        total = float(item.get("valor_total") or 0)
+        moeda = "US$" if dolar else "R$"
+        quanto = v.formatar_valor(total).replace("R$", moeda) if total else "valor não lido"
+        servicos.append(quanto)
+        avisos.append(f"Não contado como produto (pág. {doc.paginas[0].numero}): "
+                      f"{(item.get('produto') or '').upper()}, {quanto}. É serviço, não medicamento.")
+    itens = [i for i in itens if not e_servico(i.get("produto") or "")]
 
     produtos = []
     for item in itens:
