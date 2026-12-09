@@ -11,6 +11,7 @@ import re
 from collections import defaultdict
 from typing import Any
 
+from . import cid as tabela_cid
 from . import cruzamento, importacao, rename, secretaria
 from . import validadores as v
 from .classificador import CHECKLIST, DocumentoSeparado
@@ -27,8 +28,30 @@ RE_SEI = re.compile(r"\b\d{10}\.\d{6}/\d{4}-\d{2}\b")
 RE_DATA = re.compile(r"\b\d{2}/\d{2}/\d{4}\b")
 RE_CID = re.compile(r"\bCID(?:\s*[-:]?\s*10)?\s*[:\-]?\s*([A-Z]\d{2}(?:\.\d)?)\b", re.I)
 # aceita CRM, C.R.M. e CREMEPE, com UF solta ou entre parênteses e número com ponto ou espaço
-RE_CRM = re.compile(r"\b(?:C\.?\s?R\.?\s?M\.?|CREMEPE)\s*[-/]?\s*(?:\(?[A-Z]{2}\b\)?|[A-Z]{2}(?=\s*\d))?"
+_RE_CRM = re.compile(r"\b(?:C\.?\s?R\.?\s?M\.?|CREMEPE)\s*[-/]?\s*(?:\(?[A-Z]{2}\b\)?|[A-Z]{2}(?=\s*\d))?"
                     r"\s*[-/:]?\s*(?:n\.?\s*[ºo°]\.?\s*)?(\d{1,3}[. ]\d{3}|\d{3,7})\b", re.I)
+class _BuscaCRM:
+    """Como o regex do CRM, mas descarta o número que é só o começo de uma sequência maior de dígitos
+    (o Cartão Nacional de Saúde tem 15) e o que vem logo depois de CNS/cartão/SUS/CPF/RG."""
+
+    ROTULO_OUTRO = re.compile(r"(?:CNS|CART[AÃ]O|SUS|SA[UÚ]DE|CPF|RG)\W*$", re.I)
+
+    @classmethod
+    def finditer(cls, texto: str):
+        for m in _RE_CRM.finditer(texto):
+            if re.match(r"[ .\-]?\d", texto[m.end():m.end() + 2]):
+                continue  # o número continua: não é CRM
+            if cls.ROTULO_OUTRO.search(texto[max(0, m.start() - 12):m.start()]):
+                continue  # "Cartão SUS CRM..." / "CNS: ..." mal lido
+            yield m
+
+    @classmethod
+    def search(cls, texto: str):
+        return next(cls.finditer(texto), None)
+
+
+RE_CRM = _BuscaCRM
+RE_SISBAJUD = re.compile(r"\bsisbajud\b", re.I)
 RE_CHAVE = re.compile(r"((?:\d{4}\s?){10}\d{4})")
 RE_TOTAL_NF = re.compile(r"VALOR\s+TOTAL\s+DA\s+NOTA\s*[:\n ]*\s*(?:R\$\s*)?(\d[\d. ]*,\s?\d{2})", re.I)
 RE_TOTAL_CUPOM = re.compile(r"^\s*(?:VALOR\s+)?TOTAL\s*(?:R\$)?\s*(\d[\d. ]*,\s?\d{2})\s*$", re.I | re.M)
@@ -220,8 +243,7 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
                                                      motivo="Data inválida ou futura"))
 
         if doc.tipo == "sisbajud":
-            cand["tipo_constricao"].append(_campo("BLOQUEIO", doc, "SISBAJUD", ok=False,
-                                                  motivo="Sugerido porque há ordem SISBAJUD no processo"))
+            cand["tipo_constricao"].append(_campo("BLOQUEIO", doc, "SISBAJUD"))
 
         if doc.tipo in {"laudo", "prescricao"}:
             if m := RE_CID.search(texto):
@@ -245,6 +267,12 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
     _partes(docs_partes, docs, modelo, cand, avisos)
     _medico(docs_medico, modelo, cand, avisos)
     _no_processo_inteiro(docs, cand)
+    _cid_pela_doenca(docs, cand)
+    if not any(c.valor for c in cand["tipo_constricao"]):  # regra da casa: SISBAJUD é sempre bloqueio
+        for doc in docs:
+            if m := RE_SISBAJUD.search(doc.texto):
+                cand["tipo_constricao"].append(_campo("BLOQUEIO", doc, m.group(0)))
+                break
     avisos.extend(cruzamento.cruzar(notas, docs))  # antes da consolidação dos valores
     # depois do cruzamento, para ele não devolver o valor a "conferido"
     for pagina, itens in em_dolar:
@@ -271,7 +299,10 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
         tipo_constricao=_escolher(cand["tipo_constricao"], "Tipo de constrição"),
         checklist=_checklist(docs),
     )
-    farm = Farmaceutico(cid=_escolher(cand["cid"], "CID"), crm=_escolher(cand["crm"], "CRM"), produtos=produtos)
+    cid_final = _escolher(cand["cid"], "CID")
+    if cid_final.valor and not (cid_final.motivo or "").count(" = ") and (descricao := tabela_cid.descricao(cid_final.valor)):
+        cid_final.motivo = (cid_final.motivo + ". " if cid_final.motivo else "") + f"{cid_final.valor}: {descricao}"
+    farm = Farmaceutico(cid=cid_final, crm=_escolher(cand["crm"], "CRM"), produtos=produtos)
 
     pelo_atc = set()
     for item in produtos:
@@ -360,6 +391,26 @@ def _no_processo_inteiro(docs: list[DocumentoSeparado], cand: dict[str, list[Cam
             motivo += f" (há {len(achados)} valores diferentes no processo)"
         doc, trecho = achados[valor][0]
         cand[chave] = [_campo(valor, doc, trecho, ok=False, motivo=motivo)]
+
+
+TIPOS_DA_DOENCA = ["laudo", "prescricao", "decisao_liminar", "decisao_judicial", "peticao_inicial"]
+
+
+def _cid_pela_doenca(docs: list[DocumentoSeparado], cand: dict[str, list[Campo]]) -> None:
+    """Sem CID escrito: procura o NOME da doença (ou a sigla, como DPOC) e sugere o código da
+    categoria pela tabela CID-10. Sempre "revisar": a subdivisão (J44.0, J44.1...) é do médico."""
+    if any(c.valor for c in cand["cid"]):
+        return
+    for tipo in TIPOS_DA_DOENCA:
+        for doc in (d for d in docs if d.tipo == tipo):
+            if achado := tabela_cid.sugerir(doc.texto):
+                codigo, descricao = achado
+                pagina = next((p.numero for p in doc.paginas if (a := tabela_cid.sugerir(p.texto)) and a[0] == codigo),
+                              doc.paginas[0].numero)
+                cand["cid"] = [Campo(valor=codigo, situacao=Situacao.REVISAR, origem=Origem(documento=doc.tipo, pagina=pagina),
+                                     motivo=(f"CID não está escrito no processo. Sugerido pelo nome da doença no texto "
+                                             f"({tabela_cid.EDICAO}): {codigo} = {descricao}. A subdivisão depende do médico"))]
+                return
 
 
 def _medico(docs_medico: list[tuple[DocumentoSeparado, str, str]], modelo: ModeloJSON | None,

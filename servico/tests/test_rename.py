@@ -18,7 +18,7 @@ def test_acha(produto, esperado):
     assert esperado in campo.valor and campo.situacao == Situacao.REVISAR
 
 
-@pytest.mark.parametrize("produto", ["KEYTRUDA 100MG", "PEMBROLIZUMABE 100 MG", "SORO SODIO QUALQUER", "FRALDA GERIATRICA"])
+@pytest.mark.parametrize("produto", ["PEMBROLIZUMABE 100 MG", "SORO SODIO QUALQUER", "FRALDA GERIATRICA"])
 def test_nao_acha_nem_afirma_que_nao_e_incorporado(produto):
     campo, categoria = rename.consultar(produto)
     assert campo.valor == "Não encontrado na RENAME 2024" and categoria is None

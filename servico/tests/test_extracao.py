@@ -17,7 +17,7 @@ def conferir(r, caso, com_modelo=True):
     assert t["requerido"]["valor"] == "UNIÃO"
     assert t["data_envio_sei_pge"]["valor"] == caso.data_oficio_pge
     assert t["tipo_constricao"]["valor"] == "BLOQUEIO"
-    assert t["tipo_constricao"]["situacao"] == Situacao.REVISAR  # sugestão, nunca automático
+    assert t["tipo_constricao"]["situacao"] == Situacao.CONFERIDO  # SISBAJUD é sempre bloqueio
     assert t["checklist"]["Nota Fiscal"]["valor"] == "sim"
     assert t["checklist"]["Orçamento"]["valor"] == "não"
     f = r["farmaceutico"]

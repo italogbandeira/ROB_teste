@@ -12,6 +12,7 @@ import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
+from . import medicamentos
 from .modelos import Campo, Situacao
 
 PLANILHA = Path(__file__).parent / "dados" / "rename.csv"
@@ -76,10 +77,26 @@ def _juntar(linhas: list[dict], coluna: str, separador: str = " / ") -> str:
 
 
 def consultar(produto: str | None) -> tuple[Campo, str | None]:
-    """(o que mostrar no painel, categoria pelo ATC quando não há dúvida)."""
+    """(o que mostrar no painel, categoria pelo ATC quando não há dúvida).
+    Nome comercial vira princípio ativo pela lista CMED/Anvisa antes de procurar na RENAME."""
     if not produto:
         return Campo(), None
-    trechos = _trechos(_normalizar(produto))
+    campo, categoria = _buscar(produto, produto)
+    if campo.valor and campo.valor.startswith("Não encontrado") and (ativo := medicamentos.principio_ativo(produto)):
+        marca, substancia = ativo
+        campo, categoria = _buscar(substancia, produto)
+        origem = f"{marca} é nome comercial de {substancia} ({medicamentos.EDICAO}). "
+        if campo.valor.startswith("Não encontrado"):
+            campo = Campo(valor=f"Princípio ativo {substancia}: não encontrado na {EDICAO}", situacao=Situacao.REVISAR,
+                          motivo=origem + "Estar fora da lista NÃO quer dizer que não é incorporado")
+        else:
+            campo.motivo = origem + (campo.motivo or "")
+    return campo, categoria
+
+
+def _buscar(nome: str, produto: str) -> tuple[Campo, str | None]:
+    """Procura `nome` na planilha; a dose é lida de `produto`."""
+    trechos = _trechos(_normalizar(nome))
     achados = [(sum(map(len, chaves)), linhas) for chaves, linhas in _indice() if all(c in trechos for c in chaves)]
     if not achados:
         return Campo(valor=f"Não encontrado na {EDICAO}", situacao=Situacao.REVISAR,

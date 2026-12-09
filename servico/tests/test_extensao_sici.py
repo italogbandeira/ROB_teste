@@ -91,7 +91,7 @@ def test_preenche_sici_simulado(navegador, pdf_digital, caso, modelo):
     assert valor(pagina, "#caju") == ""
     assert pagina.inner_text("#salvo") == ""
     assert pagina.eval_on_selector("#cpf", "el => el.classList.contains('agente-conferido')")
-    assert pagina.eval_on_selector("#constricao", "el => el.classList.contains('agente-revisar')")
+    assert pagina.eval_on_selector("#constricao", "el => el.classList.contains('agente-conferido')")
     assert "não encaixaram" not in msg, msg
 
     # "Já salvei no SICI" pede dois cliques e só envia contagens
