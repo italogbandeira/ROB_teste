@@ -75,16 +75,12 @@ async function atualizar() {
       botao("Painel", () => abrirPainel(p.id));
       botao("Conversar", () =>
         chrome.tabs.create({ url: chrome.runtime.getURL(`chat.html?id=${p.id}&sei=${encodeURIComponent(p.numero_sei || "")}`) }));
-      if (SICI) botao("Abrir SICI", () => chrome.tabs.create({ url: SICI }));
       li.append(botoes);
     }
     fila.append(li);
   }
   if (!fila.children.length) fila.innerHTML = "<li><small>Vazia</small></li>";
 }
-
-// Enquanto não temos acesso ao SICI real, o link abre o SICI simulado.
-const SICI = "http://127.0.0.1:8080/sici-simulado/";
 
 // Pede um segundo clique para confirmar (o confirm() pode fechar o popup).
 let limparTimer;

@@ -41,6 +41,30 @@ class Armazenamento:
                     detalhe TEXT
                 );
                 -- certo/errado marcado no painel: só o nome do campo, nunca o valor
+                -- memória: contadores por campo e característica (nunca valores), ver memoria.py
+                CREATE TABLE IF NOT EXISTS memoria (
+                    campo TEXT NOT NULL,
+                    chave TEXT NOT NULL,
+                    certos INTEGER NOT NULL DEFAULT 0,
+                    errados INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (campo, chave)
+                );
+                -- ficha de cada campo lido, sem dado pessoal (valor só como molde), ver ficha.py
+                CREATE TABLE IF NOT EXISTS fichas (
+                    processo TEXT NOT NULL,
+                    campo TEXT NOT NULL,
+                    situacao TEXT,
+                    documento TEXT,
+                    pagina INTEGER,
+                    como TEXT,
+                    molde TEXT,
+                    motivo_agente TEXT,
+                    checagens TEXT,                  -- JSON: lista de textos
+                    veredito TEXT,                   -- certo | errado | NULL (ainda sem marcação)
+                    motivo_voto TEXT,
+                    criado_em TEXT NOT NULL,
+                    PRIMARY KEY (processo, campo)
+                );
                 CREATE TABLE IF NOT EXISTS avaliacoes (
                     processo TEXT NOT NULL,          -- id aleatório do envio
                     campo TEXT NOT NULL,
@@ -109,14 +133,63 @@ class Armazenamento:
             )
 
     def avaliar(self, processo: str, campo: str, situacao: str, documento: str | None,
-                veredito: str | None, motivo: str | None) -> None:
-        """Grava ou troca a marcação de um campo; sem veredito, desfaz."""
+                veredito: str | None, motivo: str | None) -> str | None:
+        """Grava ou troca a marcação de um campo; sem veredito, desfaz. Devolve a marcação anterior."""
         with self._trava, self._db:
+            antes = self._db.execute("SELECT veredito FROM avaliacoes WHERE processo = ? AND campo = ?",
+                                     (processo, campo)).fetchone()
+            anterior = antes[0] if antes else None
             if veredito is None:
                 self._db.execute("DELETE FROM avaliacoes WHERE processo = ? AND campo = ?", (processo, campo))
-                return
+                return anterior
             self._db.execute("INSERT OR REPLACE INTO avaliacoes VALUES (?, ?, ?, ?, ?, ?, ?)",
                              (processo, campo, situacao, documento, veredito, motivo, _agora()))
+            return anterior
+
+    def fichar(self, processo: str, fichas: list[dict]) -> None:
+        with self._trava, self._db:
+            for f in fichas:
+                self._db.execute(
+                    "INSERT OR REPLACE INTO fichas (processo, campo, situacao, documento, pagina, como, molde, "
+                    "motivo_agente, checagens, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (processo, f["campo"], f["situacao"], f["documento"], f["pagina"], f["como"], f["molde"],
+                     f["motivo_agente"], json.dumps(f["checagens"], ensure_ascii=False), _agora()))
+
+    def ficha_votar(self, processo: str, campo: str, veredito: str | None, motivo: str | None) -> None:
+        with self._trava, self._db:
+            self._db.execute("UPDATE fichas SET veredito = ?, motivo_voto = ? WHERE processo = ? AND campo = ?",
+                             (veredito, motivo, processo, campo))
+
+    def fichas_todas(self) -> list[dict]:
+        with self._trava:
+            cur = self._db.execute("SELECT * FROM fichas ORDER BY criado_em, processo, campo")
+            colunas = [c[0] for c in cur.description]
+            linhas = [dict(zip(colunas, l)) for l in cur.fetchall()]
+        for l in linhas:
+            l["checagens"] = json.loads(l["checagens"] or "[]")
+        return linhas
+
+    def fichas_do(self, processo: str) -> list[dict]:
+        return [f for f in self.fichas_todas() if f["processo"] == processo]
+
+    def fichas_apagar(self) -> int:
+        with self._trava, self._db:
+            return self._db.execute("DELETE FROM fichas").rowcount
+
+    def memoria_somar(self, campo: str, chave: str, certos: int, errados: int) -> None:
+        with self._trava, self._db:
+            self._db.execute("INSERT OR IGNORE INTO memoria (campo, chave) VALUES (?, ?)", (campo, chave))
+            self._db.execute("UPDATE memoria SET certos = MAX(0, certos + ?), errados = MAX(0, errados + ?) "
+                             "WHERE campo = ? AND chave = ?", (certos, errados, campo, chave))
+
+    def memoria_lista(self) -> list[tuple[str, str, int, int]]:
+        with self._trava:
+            return self._db.execute("SELECT campo, chave, certos, errados FROM memoria "
+                                    "WHERE certos + errados > 0").fetchall()
+
+    def memoria_apagar(self) -> int:
+        with self._trava, self._db:
+            return self._db.execute("DELETE FROM memoria").rowcount
 
     def avaliacoes_de(self, processo: str) -> dict[str, dict]:
         with self._trava:

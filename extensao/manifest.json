@@ -2,29 +2,18 @@
   "manifest_version": 3,
   "name": "Agente SEI → SICI",
   "version": "0.1.0",
-  "description": "Envia o PDF do processo do SEI ao serviço local e preenche o SICI como rascunho. Nada sai da máquina.",
+  "description": "Envia o PDF do processo do SEI ao serviço local e mostra os dados lidos para conferência (o SICI está fora do fluxo por enquanto). Nada sai da máquina.",
   "permissions": ["storage", "downloads", "alarms", "sidePanel"],
   "minimum_chrome_version": "116",
   "side_panel": { "default_path": "painel.html" },
   "host_permissions": [
     "http://127.0.0.1/*",
     "http://127.0.0.1:8765/*",
-    "https://sici.saude.pe.gov.br/*",
     "https://*/sei/*"
   ],
   "background": { "service_worker": "background.js" },
   "action": { "default_popup": "popup.html", "default_title": "Agente SEI → SICI" },
   "content_scripts": [
-    {
-      "matches": [
-        "https://sici.saude.pe.gov.br/ressarcimentos/*",
-        "http://127.0.0.1/sici-simulado/*",
-        "http://127.0.0.1:8080/sici-simulado/*"
-      ],
-      "js": ["mapa-sici.js", "sici.js"],
-      "css": ["sici.css"],
-      "run_at": "document_idle"
-    },
     {
       "matches": [
         "https://*/sei/*",

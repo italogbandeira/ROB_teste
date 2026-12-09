@@ -9,6 +9,7 @@ import os
 import queue
 import threading
 import time
+from datetime import datetime, timezone
 import uuid
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.formparsers import MultiPartParser
 
-from . import avaliacao, classificador, filtro, pdf, perguntar, planilha
+from . import avaliacao, classificador, ficha, filtro, memoria, pdf, perguntar, planilha, planilha_saida
 from .armazenamento import Armazenamento
 from .extrator import consultas_previstas, extrair, paginas_para_reler
 from .llm import ModeloJSON, Ollama
@@ -31,6 +32,7 @@ PLANILHA_MAX = 50 * 1024 * 1024
 FOLGA_FORMULARIO = 1024 * 1024  # cabeçalhos do multipart em volta do PDF
 INTERVALO_EXPURGO = 3600  # segundos
 MAX_TEXTOS = 20  # processos com o texto das páginas na memória, para o chat
+MAX_PDFS_EM_MEMORIA = 2  # PDFs esperando o robô concluir e guardar na pasta de dados
 
 # Sem isto o Starlette grava em arquivo temporário todo envio maior que 1 MB.
 MultiPartParser.spool_max_size = TAMANHO_MAX + FOLGA_FORMULARIO
@@ -109,6 +111,7 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
               usar_ollama: bool = True) -> FastAPI:
     app = FastAPI(title="Agente SEI → SICI", docs_url=None, redoc_url=None, openapi_url=None)
     store = armazenamento or Armazenamento(PASTA_DADOS / "agente.db")
+    memoria.usar(store)
     fila: "queue.Queue[tuple[str, bytes, bool]]" = queue.Queue()
 
     def obter_modelo() -> ModeloJSON | None:
@@ -121,6 +124,7 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
 
     # texto das páginas, para o chat: só na memória, some ao desligar o agente
     textos: dict[str, list] = {}
+    pdfs: dict[str, bytes] = {}
 
     # progresso do que está sendo lido: só contagens, na memória
     andamento: dict[str, dict] = {}
@@ -146,6 +150,9 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
         for id_ in list(textos):
             if id_ not in vivos:
                 textos.pop(id_, None)
+        for id_ in list(pdfs):
+            if id_ not in vivos:
+                pdfs.pop(id_, None)
 
     def expurgar() -> None:
         store.expurgar()
@@ -167,9 +174,13 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
                 resultado["tempos"]["leitura_s"] = round(leitura, 1)  # aqui a leitura foi feita antes
                 resultado["tempos"]["total_s"] = round(time.perf_counter() - inicio, 1)
                 textos[id_] = lido[0]
+                pdfs[id_] = conteudo  # só até concluir/vencer: o robô guarda na pasta `dados`
+                while len(pdfs) > MAX_PDFS_EM_MEMORIA:
+                    pdfs.pop(next(iter(pdfs)))
                 while len(textos) > MAX_TEXTOS:
                     textos.pop(next(iter(textos)))
                 store.atualizar(id_, "pronto", numero_sei=resultado["numero_sei"], resultado=resultado)
+                store.fichar(id_, ficha.montar(resultado))
                 store.auditar(resultado["numero_sei"], "extraido",
                               {"documentos": len(resultado["documentos"]), **resultado["tempos"]})
             except Exception as e:  # noqa: BLE001 - registrar qualquer falha e seguir a fila
@@ -184,6 +195,7 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
     app.state.fila = fila
     app.state.store = store
     app.state.textos = textos
+    app.state.pdfs = pdfs
     store.expurgar()
 
     def expurgar_sempre() -> None:
@@ -277,23 +289,82 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
         if not item:
             raise HTTPException(404, "Processo não encontrado")
         documento = a.documento if a.documento in avaliacao.DOCUMENTOS else None
-        store.avaliar(item["id"], a.campo, a.situacao, documento, a.veredito, a.motivo)
+        anterior = store.avaliar(item["id"], a.campo, a.situacao, documento, a.veredito, a.motivo)
+        store.ficha_votar(item["id"], a.campo, a.veredito, a.motivo)
+        for chave in memoria.tracos(a.campo, item.get("resultado")):  # só contadores, nunca valores
+            base = memoria.campo_base(a.campo)
+            if anterior:
+                store.memoria_somar(base, chave, -(anterior == "certo"), -(anterior == "errado"))
+            if a.veredito:
+                store.memoria_somar(base, chave, a.veredito == "certo", a.veredito == "errado")
         return {"ok": True}
+
+    @app.get("/fichas/exportar", dependencies=[Depends(so_extensao)])
+    def exportar_fichas() -> dict:
+        """Tudo que serve ao ciclo de melhoria, sem dado pessoal: fichas, placar e memória."""
+        return {"gerado_em": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "fichas": store.fichas_todas(), "placar": avaliacao.placar(store.avaliacoes()),
+                "memoria": memoria.descrever(memoria.contagens())}
+
+    @app.delete("/fichas", dependencies=[Depends(so_extensao)])
+    def apagar_fichas() -> dict:
+        return {"ok": True, "apagados": store.fichas_apagar()}
+
+    @app.get("/memoria", dependencies=[Depends(so_extensao)])
+    def ver_memoria() -> list[dict]:
+        return memoria.descrever(memoria.contagens())
+
+    @app.delete("/memoria", dependencies=[Depends(so_extensao)])
+    def esquecer_memoria() -> dict:
+        return {"ok": True, "apagados": store.memoria_apagar()}
 
     @app.get("/avaliacoes/placar", dependencies=[Depends(so_extensao)])
     def placar() -> dict:
         return avaliacao.placar(store.avaliacoes())
 
-    @app.post("/processos/{chave:path}/validado", dependencies=[Depends(so_extensao)])
-    def validado(chave: str, resumo: dict | None = None) -> dict:
-        """Chamado depois que o servidor salvou no SICI: apaga o resultado e registra a auditoria."""
+    @app.post("/processos/{chave:path}/concluir", dependencies=[Depends(so_extensao)])
+    def concluir(chave: str) -> dict:
+        """Modo automático (robô): grava a ficha de aprendizado e a linha na planilha da Área de Trabalho
+        (com dado pessoal, só local) e apaga o resultado do agente."""
         item = store.buscar(chave)
         if not item:
             raise HTTPException(404, "Processo não encontrado")
+        if item["situacao"] != "pronto" or not item.get("resultado"):
+            raise HTTPException(409, "O processo ainda não está pronto")
+        try:
+            nome = planilha_saida.nome_do_arquivo(item["numero_sei"], item["id"])
+            com_pdf = item["id"] in pdfs
+            if com_pdf:
+                planilha_saida.guardar_pdf(pdfs[item["id"]], nome)
+            planilha_saida.relatorio_html(item["resultado"], nome, com_pdf)
+            planilha_saida.acrescentar(item["resultado"], relatorio=nome)
+        except OSError as e:
+            raise HTTPException(500, f"Não consegui gravar a planilha: {type(e).__name__}") from e
+        arquivo = None
+        try:
+            arquivo = ficha.salvar(item["id"], store.fichas_do(item["id"]))
+        except OSError:
+            pass
+        store.auditar(item["numero_sei"], "concluido_automatico", None)
+        store.apagar(item["numero_sei"] or item["id"])
+        esquecer_textos()
+        return {"ok": True, "aprendizado": arquivo.name if arquivo else None}
+
+    @app.post("/processos/{chave:path}/validado", dependencies=[Depends(so_extensao)])
+    def validado(chave: str, resumo: dict | None = None) -> dict:
+        """Fim do processo ("Salvar aprendizado" no painel): grava a ficha de aprendizado, apaga o resultado e registra a auditoria."""
+        item = store.buscar(chave)
+        if not item:
+            raise HTTPException(404, "Processo não encontrado")
+        arquivo = None
+        try:  # o aprendizado nunca atrapalha o fluxo: se não der para gravar, segue
+            arquivo = ficha.salvar(item["id"], store.fichas_do(item["id"]))
+        except OSError:
+            pass
         store.auditar(item["numero_sei"], "validado", resumo)
         store.apagar(item["numero_sei"] or item["id"])  # inclui envios repetidos do mesmo processo
         esquecer_textos()
-        return {"ok": True}
+        return {"ok": True, "aprendizado": arquivo.name if arquivo else None}
 
     @app.post("/processos/{chave:path}/perguntar", dependencies=[Depends(so_extensao)])
     def conversar(chave: str, p: Pergunta) -> StreamingResponse:

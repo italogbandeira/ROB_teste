@@ -81,5 +81,6 @@ class Resultado(BaseModel):
     secretaria: Campo = Field(default_factory=Campo)  # destino no Ministério da Saúde
     tempos: dict[str, float] = Field(default_factory=dict)  # segundos por etapa, sem dado pessoal
     avisos: list[str] = Field(default_factory=list)
+    checagens: dict[str, list[str]] = Field(default_factory=dict)  # conferências automáticas por campo, sem valores
     indice: list[Marcador] = Field(default_factory=list)  # para achar a página no SEI
     ignorados: list[Ignorado] = Field(default_factory=list)  # não lidos (defesas, recursos...)

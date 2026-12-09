@@ -83,7 +83,7 @@ chrome.downloads.onChanged.addListener(async (delta) => {
   try {
     const env = await enviarItem(item);
     await chrome.storage.session.set({ painelId: env.id }); // o painel lateral, se aberto, passa a mostrar este
-    avisar("PDF enviado ao agente", `Na fila (posição ${env.posicao}). Abra o SICI quando terminar.`);
+    avisar("PDF enviado ao agente", `Na fila (posição ${env.posicao}). Abra o painel lateral para conferir.`);
   } catch (e) {
     avisar("Não consegui enviar o PDF", e.message + ". Use o botão da extensão para enviar o arquivo.");
   }

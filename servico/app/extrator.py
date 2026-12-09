@@ -11,7 +11,9 @@ import re
 from collections import defaultdict
 from typing import Any
 
+from . import autoconferencia
 from . import cid as tabela_cid
+from . import memoria
 from . import cruzamento, importacao, rename, secretaria
 from . import validadores as v
 from .classificador import CHECKLIST, DocumentoSeparado
@@ -293,7 +295,7 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
         cpf_autor=_escolher(cand["cpf_autor"], "CPF"),
         nome_autor=_escolher(cand["nome_autor"], "Nome"),
         numero_sei=_escolher(cand["numero_sei"], "Nº SEI"),
-        numero_processo_judicial=_escolher(_ordenar_cnj(cand["numero_processo_judicial"]), "Nº processo judicial"),
+        numero_processo_judicial=_cnj_escolhido(cand["numero_processo_judicial"]),
         requerido=_escolher(cand["requerido"], "Requerido"),
         data_envio_sei_pge=_escolher(cand["data_envio_sei_pge"], "Data de envio"),
         tipo_constricao=_escolher(cand["tipo_constricao"], "Tipo de constrição"),
@@ -305,13 +307,19 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
     farm = Farmaceutico(cid=cid_final, crm=_escolher(cand["crm"], "CRM"), produtos=produtos)
 
     pelo_atc = set()
+    historico = memoria.contagens()
     for item in produtos:
         item.rename, categoria = rename.consultar(item.produto.valor)
+        if item.rename.valor and (chave := memoria.chave_remedio(item.produto.valor or "")):
+            certos, errados = memoria.historico(historico, "produto.rename", chave)
+            if certos or errados:
+                item.rename.motivo = (item.rename.motivo + ". " if item.rename.motivo else "") + (
+                    f"Histórico das suas marcações para este remédio: {certos} certo(s), {errados} errado(s)")
         if categoria:
             pelo_atc.add(categoria)
     destino = secretaria.sugerir(farm.cid, pelo_atc)
 
-    return Resultado(
+    resultado = Resultado(
         secretaria=destino,
         numero_sei=numero_sei,
         documentos=[Documento(tipo=d.tipo, paginas=[p.numero for p in d.paginas], ocr=d.ocr) for d in docs],
@@ -320,6 +328,8 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
         valores=valores,
         avisos=avisos,
     )
+    resultado.checagens = autoconferencia.conferir(resultado)
+    return resultado
 
 
 # Justiça de Pernambuco: TRF5 (JF de PE) = 4.05 e TJPE = 8.17. Número de outro tribunal costuma ser
@@ -327,17 +337,29 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
 TRIBUNAIS_DA_ACAO = {"405", "817"}
 
 
-def _ordenar_cnj(candidatos: list[Campo]) -> list[Campo]:
-    """Quando há mais de um número no processo, o da ação vem primeiro: tribunal de Pernambuco,
-    depois o tipo de documento (ofício/petição antes de decisão), depois a ordem no PDF.
-    O painel continua pedindo revisão e listando os outros."""
+def _ordenar_cnj(candidatos: list[Campo], base: dict | None = None) -> list[Campo]:
+    """Quando há mais de um número no processo, o da ação vem primeiro. Ordem: o que as marcações
+    anteriores de certo/errado indicam (memoria.py), tribunal de Pernambuco, tipo de documento
+    (ofício/petição antes de decisão) e por fim a ordem no PDF. O painel continua pedindo revisão."""
+    base = memoria.contagens() if base is None else base
+
     def chave(c: Campo):
         d = v.digitos(c.valor or "")
         tribunal = d[13:16] if len(d) == 20 else ""
         tipo = c.origem.documento if c.origem else ""
-        return (tribunal not in TRIBUNAIS_DA_ACAO,
+        aprendido = memoria.peso_do_candidato(base, "numero_processo_judicial", [f"doc:{tipo}", f"tr:{tribunal}"])
+        return (-round(aprendido, 2), tribunal not in TRIBUNAIS_DA_ACAO,
                 PRIORIDADE_PARTES.index(tipo) if tipo in PRIORIDADE_PARTES else len(PRIORIDADE_PARTES))
     return sorted(candidatos, key=chave)  # sorted é estável: empate mantém a ordem do PDF
+
+
+def _cnj_escolhido(candidatos: list[Campo]) -> Campo:
+    base = memoria.contagens()
+    ordenados = _ordenar_cnj(candidatos, base)
+    campo = _escolher(ordenados, "Nº processo judicial")
+    if campo.valor and ordenados[0] is not _ordenar_cnj(candidatos, {})[0]:  # a memória mudou a escolha
+        campo.motivo = (campo.motivo + ". " if campo.motivo else "") + "Escolhido pelo que você marcou antes como certo/errado"
+    return campo
 
 
 PRIORIDADE_PARTES = ["oficio_pge", "peticao_inicial", "decisao_liminar", "decisao_judicial"]
@@ -435,7 +457,8 @@ def _medico(docs_medico: list[tuple[DocumentoSeparado, str, str]], modelo: Model
             cand: dict[str, list[Campo]], avisos: list[str]) -> None:
     if not docs_medico:
         return
-    docs_medico = sorted(docs_medico, key=lambda x: x[0].tipo != "laudo")  # laudo primeiro
+    base = memoria.contagens()  # o que já foi marcado certo/errado pesa antes do "laudo primeiro"
+    docs_medico = sorted(docs_medico, key=lambda x: (-memoria.peso(base, "crm", f"doc:{x[0].tipo}"), x[0].tipo != "laudo"))
     doc, numero, escrito = docs_medico[0]
     numeros = {n for _d, n, _e in docs_medico}
     r = _perguntar(modelo, INSTRUCAO_MEDICO, doc.texto, ESQUEMA_MEDICO, avisos)

@@ -120,7 +120,58 @@ function quadroPlacar() {
     await navigator.clipboard.writeText(texto.textContent);
     copiar.textContent = "Copiado";
   };
-  quadro.append(criar("summary", "", "Placar de acertos (todos os processos)"), texto, copiar);
+  const aprendido = criar("pre", "aprendido");
+  const esquecer = criar("button", "", "Esquecer o que aprendeu");
+  let esquecerTimer;
+  esquecer.onclick = async () => {
+    if (!esquecer.dataset.confirmar) { // dois cliques, como nos outros botões que apagam
+      esquecer.dataset.confirmar = "1";
+      esquecer.textContent = "Clique de novo para apagar a memória";
+      esquecerTimer = setTimeout(() => { delete esquecer.dataset.confirmar; esquecer.textContent = "Esquecer o que aprendeu"; }, 5000);
+      return;
+    }
+    clearTimeout(esquecerTimer);
+    delete esquecer.dataset.confirmar;
+    esquecer.textContent = "Esquecer o que aprendeu";
+    try { await chamar("/memoria", { method: "DELETE" }); } catch (e) { aprendido.textContent = e.message; return; }
+    quadro.ontoggle();
+  };
+  const exportar = criar("button", "", "Exportar fichas para a melhoria");
+  exportar.onclick = async () => {
+    try {
+      const dados = await chamar("/fichas/exportar");
+      const arquivo = new Blob([JSON.stringify(dados, null, 2)], { type: "application/json" });
+      const a = criar("a");
+      a.href = URL.createObjectURL(arquivo);
+      a.download = `fichas-agente-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      exportar.textContent = `Exportado (${dados.fichas.length} fichas)`;
+    } catch (e) {
+      exportar.textContent = e.message;
+    }
+  };
+  const apagarFichas = criar("button", "", "Apagar fichas");
+  let apagarTimer;
+  apagarFichas.onclick = async () => {
+    if (!apagarFichas.dataset.confirmar) {
+      apagarFichas.dataset.confirmar = "1";
+      apagarFichas.textContent = "Clique de novo para apagar as fichas";
+      apagarTimer = setTimeout(() => { delete apagarFichas.dataset.confirmar; apagarFichas.textContent = "Apagar fichas"; }, 5000);
+      return;
+    }
+    clearTimeout(apagarTimer);
+    delete apagarFichas.dataset.confirmar;
+    try {
+      const r = await chamar("/fichas", { method: "DELETE" });
+      apagarFichas.textContent = `Apagadas (${r.apagados})`;
+    } catch (e) {
+      apagarFichas.textContent = e.message;
+    }
+  };
+  quadro.append(criar("summary", "", "Placar de acertos (todos os processos)"), texto, copiar,
+    criar("h3", "", "O que o agente aprendeu com os seus certo/errado"), aprendido, esquecer,
+    criar("h3", "", "Fichas para o ciclo de melhoria (sem dado pessoal)"), exportar, apagarFichas);
   quadro.ontoggle = async () => {
     if (!quadro.open) return;
     try {
@@ -135,6 +186,14 @@ function quadroPlacar() {
       ].join("\n");
     } catch (e) {
       texto.textContent = e.message;
+    }
+    try {
+      const regras = await chamar("/memoria");
+      aprendido.textContent = regras.length
+        ? regras.map((r) => `${r.campo}, ${r.regra}: ${r.certos} certo(s), ${r.errados} errado(s) → ${r.efeito}`).join("\n")
+        : "Nada ainda. Só guarda contagens, nunca os dados do processo. Vale a partir de 3 marcações iguais.";
+    } catch (e) {
+      aprendido.textContent = e.message;
     }
   };
   return quadro;
@@ -394,24 +453,24 @@ function abrirProcesso(id) {
   acompanhar(geracao);
 }
 
-// Dois cliques: apaga de vez o resultado no agente.
+// Dois cliques: salva a ficha de aprendizado (sem dado pessoal) e apaga de vez o resultado no agente.
 let confirmar;
 $("salvei").onclick = async () => {
   const b = $("salvei");
   const voltar = () => {
     clearTimeout(confirmar);
     delete b.dataset.confirmar;
-    b.textContent = "Já salvei no SICI";
+    b.textContent = "Salvar aprendizado";
   };
   if (!b.dataset.confirmar) {
     b.dataset.confirmar = "1";
-    b.textContent = "Clique de novo para apagar os dados do agente";
+    b.textContent = "Clique de novo: salva o aprendizado e apaga os dados do agente";
     confirmar = setTimeout(voltar, 5000);
     return;
   }
   voltar();
   try {
-    await chamar(`/processos/${encodeURIComponent(atual)}/validado`, {
+    const r = await chamar(`/processos/${encodeURIComponent(atual)}/validado`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ copiados: copiados.size }),
@@ -419,7 +478,8 @@ $("salvei").onclick = async () => {
     atual = null;
     geracao++;
     clearTimeout(relogio);
-    esvaziar("Pronto: os dados deste processo foram apagados do agente.");
+    esvaziar(r.aprendizado ? `Aprendizado salvo (${r.aprendizado}) e dados do processo apagados do agente.`
+      : "Dados do processo apagados do agente. Não havia ficha para salvar.");
   } catch (e) {
     $("estado").textContent = e.message;
   }

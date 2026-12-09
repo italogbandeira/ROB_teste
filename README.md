@@ -70,6 +70,12 @@ Configuração por variável de ambiente (opcional):
 | `AGENTE_TOKEN` | vazio | Token que a extensão envia em `X-Agente-Token` |
 | `AGENTE_DADOS` | `~/.agente-sei-sici` | Onde fica o banco SQLite |
 
+> **Por enquanto o SICI está fora do fluxo.** O agente lê o processo e mostra os dados no painel
+> lateral só para conferência. A extensão não toca no SICI (o script de preenchimento está desligado no
+> `manifest.json`). O botão do rodapé do painel é **Salvar aprendizado**: grava a ficha do processo em
+> `aprendizado/` (sem dado pessoal) e apaga os dados do agente. Os passos de SICI abaixo valem para
+> quando ele voltar.
+
 ## Extensão (Chrome/Edge)
 
 1. Abra `chrome://extensions`, ligue o **Modo do desenvolvedor**, clique em **Carregar sem compactação**

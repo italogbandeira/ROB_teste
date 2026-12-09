@@ -10,6 +10,8 @@ import pytest
 
 from app.main import processar_pdf
 
+pytestmark = pytest.skip("SICI fora do fluxo por enquanto (content script removido do manifest)", allow_module_level=True)
+
 RAIZ = Path(__file__).resolve().parents[2]
 EXT = RAIZ / "extensao"
 PAGINA = RAIZ / "ferramentas" / "sici-simulado" / "index.html"

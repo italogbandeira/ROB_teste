@@ -56,3 +56,15 @@ def pdf_escaneado(pdf_digital):
 @pytest.fixture
 def modelo(caso):
     return ModeloFalso(caso)
+
+
+@pytest.fixture(autouse=True)
+def _aprendizado_em_pasta_temporaria(tmp_path, monkeypatch):
+    """Os testes nunca escrevem na pasta `aprendizado` do repositório."""
+    monkeypatch.setenv("AGENTE_APRENDIZADO", str(tmp_path / "aprendizado"))
+
+
+@pytest.fixture(autouse=True)
+def _planilha_em_pasta_temporaria(tmp_path, monkeypatch):
+    """Os testes nunca escrevem (nem leem) na pasta `dados` da Área de Trabalho."""
+    monkeypatch.setenv("AGENTE_PLANILHA_PASTA", str(tmp_path / "dados"))
