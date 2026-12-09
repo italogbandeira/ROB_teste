@@ -52,7 +52,8 @@ DOCUMENTOS = [
 
 def test_pagina_dispensavel_nao_passa_pelo_ocr(monkeypatch):
     chamadas = []
-    monkeypatch.setattr(pdf, "_ocr", lambda pagina: chamadas.append(pagina.number) or "CONTESTAÇÃO")
+    monkeypatch.setattr(pdf, "_renderizar", lambda pagina: chamadas.append(pagina.number) or b"")
+    monkeypatch.setattr(pdf, "_ocr_png", lambda png: "CONTESTAÇÃO")
     conteudo = _processo(DOCUMENTOS)
     paginas, fora = ler(conteudo)
     assert [p.numero for p in paginas] == [1, 4] and not chamadas
@@ -63,7 +64,8 @@ def test_pagina_dispensavel_nao_passa_pelo_ocr(monkeypatch):
 
 
 def test_opcao_ler_tudo(monkeypatch):
-    monkeypatch.setattr(pdf, "_ocr", lambda pagina: "CONTESTAÇÃO")
+    monkeypatch.setattr(pdf, "_renderizar", lambda pagina: b"")
+    monkeypatch.setattr(pdf, "_ocr_png", lambda png: "CONTESTAÇÃO")
     paginas, fora = ler(_processo(DOCUMENTOS), tudo=True)
     assert len(paginas) == 4 and not fora
 

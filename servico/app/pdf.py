@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import io
+import os
 import re
 import subprocess
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 
 import pymupdf as fitz
 
 MIN_CARACTERES_TEXTO = 40  # abaixo disso a página é tratada como imagem
 DPI_OCR = 300
+MAX_LADO_PX = 3600       # página gigante (foto, planta) é reduzida: um A4 a 300 dpi tem 3508
+MAX_TRABALHADORES = 8    # medido: 8 lê ~3x mais rápido que 1 com 2 GB; 12 quase não ganha e usa 3 GB
 FAIXA_RODAPE = 0.93      # abaixo disso fica o carimbo do SEI ("... SEI nº / pg. N")
 IMAGEM_GRANDE = 0.20     # fração da página: card, foto ou comprovante colado
 TEXTO_DE_SOBRA = 600     # com imagem grande e menos texto que isso, lê a imagem também
@@ -24,6 +28,7 @@ class Pagina:
     numero: int          # começa em 1
     texto: str
     ocr: bool
+    falhou: bool = False  # o OCR não conseguiu ler: o texto desta página está vazio
 
 
 _PALAVRA = re.compile(r"^[A-Za-zÀ-ÿ]{3,}$")
@@ -49,6 +54,7 @@ def _tesseract(imagem, *opcoes: str) -> str:
     r = subprocess.run(
         [pytesseract.pytesseract.tesseract_cmd, "stdin", "stdout", *opcoes],
         input=png.getvalue(), capture_output=True, timeout=180,
+        env={**os.environ, "OMP_THREAD_LIMIT": "1"},  # um núcleo por tesseract: quem paraleliza somos nós
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     if r.returncode != 0:
@@ -60,11 +66,19 @@ def _ocr_imagem(imagem) -> str:
     return _tesseract(imagem, "-l", "por", "--psm", "6")
 
 
+def _renderizar(pagina: "fitz.Page") -> bytes:
+    lado = max(pagina.rect.width, pagina.rect.height)
+    return pagina.get_pixmap(dpi=int(min(DPI_OCR, MAX_LADO_PX * 72 / lado))).tobytes("png")
+
+
 def _ocr(pagina: "fitz.Page") -> str:
+    return _ocr_png(_renderizar(pagina))
+
+
+def _ocr_png(png: bytes) -> str:
     from PIL import Image
 
-    pix = pagina.get_pixmap(dpi=DPI_OCR)
-    imagem = Image.open(io.BytesIO(pix.tobytes("png")))
+    imagem = Image.open(io.BytesIO(png))
     texto = _ocr_imagem(imagem)
     if qualidade(texto) >= QUALIDADE_MINIMA:
         return texto
@@ -103,31 +117,67 @@ def _fracao_imagem(pagina: "fitz.Page") -> float:
     return min(area / pagina.rect.get_area(), 1.0)
 
 
-def ler_paginas(pdf: bytes, pular: set[int] | frozenset = frozenset(), avanco=None) -> list[Pagina]:
+def _trabalhadores() -> int:
+    """Quantas páginas passam pelo OCR ao mesmo tempo: os núcleos do processador, menos dois para o resto."""
+    try:
+        forcado = int(os.environ.get("AGENTE_OCR_PARALELO", ""))
+    except ValueError:
+        forcado = 0
+    return forcado if forcado > 0 else max(1, min((os.cpu_count() or 2) - 2, MAX_TRABALHADORES))
+
+
+def _ocr_seguro(png: bytes) -> str | None:
+    """None quando o OCR falha ou passa do tempo: uma página ruim não pode derrubar o processo inteiro."""
+    try:
+        return _ocr_png(png)
+    except Exception:  # noqa: BLE001 - ErroOCR, tempo esgotado, imagem corrompida...
+        return None
+
+
+def ler_paginas(pdf: bytes, pular: set[int] | frozenset = frozenset(), avanco=None,
+                trabalhadores: int | None = None) -> list[Pagina]:
     """`pular`: páginas de documentos dispensáveis; ficam fora, sem gastar OCR.
-    `avanco(lidas, total)` é chamado antes da primeira página e depois de cada uma."""
-    paginas: list[Pagina] = []
-    with fitz.open(stream=pdf, filetype="pdf") as doc:
+    `avanco(lidas, total)` é chamado no começo e a cada página pronta.
+    As páginas escaneadas passam pelo OCR em paralelo; o PDF em si só é tocado por esta thread."""
+    n = trabalhadores or _trabalhadores()
+    prontas: dict[int, Pagina] = {}
+    pendentes: dict = {}  # futuro -> (número da página, texto que já havia)
+
+    with fitz.open(stream=pdf, filetype="pdf") as doc, ThreadPoolExecutor(n) as pool:
         total = sum(1 for i in range(1, doc.page_count + 1) if i not in pular)
+        if avanco:
+            avanco(0, total)
+
+        def colher(limite: int) -> None:
+            while len(pendentes) > limite:
+                feitos, _ = wait(pendentes, return_when=FIRST_COMPLETED)
+                for futuro in feitos:
+                    numero, antes = pendentes.pop(futuro)
+                    lido = futuro.result()
+                    prontas[numero] = Pagina(numero, antes + (lido or ""), ocr=True, falhou=lido is None)
+                    if avanco:
+                        avanco(len(prontas), total)
+
         for i, pagina in enumerate(doc, start=1):
             if i in pular:
                 continue
-            if avanco:
-                avanco(len(paginas), total)
             texto = pagina.get_text("text") or ""
             conteudo = _texto_sem_rodape(pagina)
             imagem = _fracao_imagem(pagina)
             sem_texto = len(conteudo) < MIN_CARACTERES_TEXTO
             if sem_texto and (imagem > 0.01 or len(texto.strip()) < MIN_CARACTERES_TEXTO):
-                # página escaneada: o OCR já enxerga o carimbo junto
-                paginas.append(Pagina(i, _ocr(pagina), ocr=True))
+                antes = ""  # página escaneada: o OCR já enxerga o carimbo junto
             elif imagem >= IMAGEM_GRANDE and len(conteudo) < TEXTO_DE_SOBRA:
-                paginas.append(Pagina(i, texto + "\n" + _ocr(pagina), ocr=True))
+                antes = texto + "\n"
             else:
-                paginas.append(Pagina(i, texto, ocr=False))
-    if avanco:
-        avanco(len(paginas), total)
-    return paginas
+                prontas[i] = Pagina(i, texto, ocr=False)
+                if avanco:
+                    avanco(len(prontas), total)
+                continue
+            pendentes[pool.submit(_ocr_seguro, _renderizar(pagina))] = (i, antes)
+            colher(2 * n - 1)  # no máximo 2n imagens na memória
+        colher(0)
+    return [prontas[i] for i in sorted(prontas)]
 
 
 def reler_com_ocr(pdf: bytes, paginas: list[Pagina]) -> None:
@@ -136,8 +186,9 @@ def reler_com_ocr(pdf: bytes, paginas: list[Pagina]) -> None:
         return
     with fitz.open(stream=pdf, filetype="pdf") as doc:
         for p in paginas:
-            p.texto += "\n" + _ocr(doc[p.numero - 1])
-            p.ocr = True
+            lido = _ocr_seguro(_renderizar(doc[p.numero - 1]))
+            p.texto += "\n" + (lido or "")
+            p.ocr, p.falhou = True, p.falhou or lido is None
 
 
 _CARIMBO = re.compile(r"SEI\s+(\d{10}\.\d{6}/\d{4}-\d{2})\s*/\s*pg", re.I)

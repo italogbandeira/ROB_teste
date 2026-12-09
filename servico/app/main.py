@@ -92,6 +92,9 @@ def processar_pdf(conteudo: bytes, modelo: ModeloJSON | None, lido: tuple[list, 
         **{k: round(s, 1) for k, s in (cronometro.segundos.items() if cronometro else ())},
     }
     resultado.indice = [Marcador(titulo=t, inicio=p) for t, p in pdf.documentos_do_indice(conteudo)]
+    if falhas := [p.numero for p in paginas if p.falhou]:
+        resultado.avisos.append("ATENÇÃO: não consegui ler (OCR) as páginas " + ", ".join(map(str, falhas)) +
+                                ". O texto delas não foi analisado: confira no processo.")
     if fora:
         total = sum(len(d["paginas"]) for d in fora)
         nomes = "; ".join(d["titulo"] for d in fora)
