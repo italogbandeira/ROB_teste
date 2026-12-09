@@ -30,7 +30,6 @@ async function atualizar() {
   if (!s.ok) {
     st.className = "status erro";
     st.textContent = "Agente desligado. Abra o atalho “Ligar agente SEI-SICI”.";
-    $("ultimo").disabled = true;
     mostrarAndamento($("trabalho"), null);
     return;
   }
@@ -86,24 +85,6 @@ async function atualizar() {
 
 // Enquanto não temos acesso ao SICI real, o link abre o SICI simulado.
 const SICI = "http://127.0.0.1:8080/sici-simulado/";
-
-async function mostrarUltimo() {
-  const r = await pedir({ tipo: "ultimoPdf" });
-  $("ultimoNome").textContent = r.ok
-    ? `${r.dados.nome} (baixado ${new Date(r.dados.quando).toLocaleString("pt-BR")})`
-    : r.erro;
-  if (!r.ok) $("ultimo").disabled = true;
-}
-
-$("ultimo").onclick = async () => {
-  $("ultimo").disabled = true;
-  avisar("status", "Enviando…");
-  const r = await pedir({ tipo: "ultimoPdf", enviar: true });
-  avisar("status " + (r.ok ? "ok" : "erro"), r.ok ? `Enviado. Posição na fila: ${r.dados.posicao}. Acompanhe abaixo.` : r.erro);
-  setTimeout(() => ($("ultimo").disabled = false), 3000);
-  if (r.ok) abrirPainel(r.dados.id);
-  setTimeout(atualizar, 1500);
-};
 
 // Pede um segundo clique para confirmar (o confirm() pode fechar o popup).
 let limparTimer;
@@ -177,6 +158,5 @@ $("modoTeste").onchange = (e) => chrome.storage.local.set({ seiModoTeste: e.targ
 chrome.storage.local.get({ apagarPdfBaixado: true }).then((c) => ($("apagarPdf").checked = c.apagarPdfBaixado));
 $("apagarPdf").onchange = (e) => chrome.storage.local.set({ apagarPdfBaixado: e.target.checked });
 
-mostrarUltimo();
 atualizar();
 setInterval(atualizar, 3000);

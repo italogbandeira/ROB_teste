@@ -63,12 +63,6 @@ chrome.runtime.onMessage.addListener((msg, _remetente, responder) => {
         if (item) await anotarBaixado(msg.id, item.id);
         return { anotado: Boolean(item) };
       }
-      case "ultimoPdf": {
-        const item = await ultimoPdf();
-        if (!item) throw new Error("Nenhum PDF baixado encontrado. Gere o PDF no SEI primeiro.");
-        if (!msg.enviar) return { nome: nomeDe(item), quando: item.endTime };
-        return enviarItem(item);
-      }
       default:
         throw new Error("Mensagem desconhecida");
     }
@@ -103,11 +97,6 @@ function nomeDe(item) {
   if (/\.pdf$/i.test(arquivo)) return arquivo;
   const doEndereco = decodeURIComponent((item.finalUrl || item.url).split(/[?#]/)[0].split("/").pop() || "");
   return /\.pdf$/i.test(doEndereco) ? doEndereco : "processo.pdf";
-}
-
-async function ultimoPdf() {
-  const itens = await chrome.downloads.search({ state: "complete", orderBy: ["-endTime"], limit: 30 });
-  return itens.find((i) => ehPdf(i) && i.exists !== false) || null;
 }
 
 // Baixa de novo pelo mesmo endereço (com a sessão do SEI) e manda ao serviço local.
