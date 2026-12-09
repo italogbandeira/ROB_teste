@@ -11,14 +11,19 @@
 
   // O SEI mostra a barra de ícones e a tela de gerar PDF dentro do quadro "ifrVisualizacao".
   function documentos() {
-    const docs = [document];
-    for (const f of document.querySelectorAll("iframe")) {
-      try {
-        if (f.contentDocument) docs.push(f.contentDocument);
-      } catch (_) {
-        /* quadro de outro site: ignora */
+    const docs = [];
+    const visitar = (d, nivel) => {
+      docs.push(d);
+      if (nivel >= 4) return;
+      for (const f of d.querySelectorAll("iframe, frame")) {
+        try {
+          if (f.contentDocument) visitar(f.contentDocument, nivel + 1);
+        } catch (_) {
+          /* quadro de outro site: ignora */
+        }
       }
-    }
+    };
+    visitar(document, 0);
     return docs;
   }
 
@@ -33,14 +38,26 @@
     return null;
   }
 
+  const BOTOES = 'button, input[type="submit"], input[type="button"], a.infraButton, a[role="button"]';
+  const textoDoBotao = (el) => normalizar(el.value || el.textContent);
+
   function acharBotaoGerar() {
     for (const d of documentos()) {
-      const b = [...d.querySelectorAll('button, input[type="submit"], input[type="button"]')].find(
-        (el) => normalizar(el.value || el.textContent) === "gerar"
-      );
+      const botoes = [...d.querySelectorAll(BOTOES)];
+      const b =
+        botoes.find((el) => textoDoBotao(el) === "gerar") ||
+        botoes.find((el) => /^(sbm|btn)gerar$/i.test(el.id || "")) ||
+        botoes.find((el) => (el.getAttribute("accesskey") || "").toLowerCase() === "g" && /gerar/.test(textoDoBotao(el)));
       if (b) return { doc: d, botao: b };
     }
     return null;
+  }
+
+  // Para a mensagem de erro: os rótulos dos botões que apareceram (texto da tela, sem dado do processo).
+  function botoesVistos() {
+    const nomes = new Set();
+    for (const d of documentos()) for (const el of d.querySelectorAll(BOTOES)) nomes.add(textoDoBotao(el).slice(0, 20));
+    return [...nomes].filter(Boolean).slice(0, 8).join(", ") || "nenhum";
   }
 
   async function aguardar(fn, segundos = 20) {
@@ -53,21 +70,36 @@
   }
 
   const rotuloDe = (doc, r) =>
-    normalizar(r.closest("label")?.textContent || (r.id && doc.querySelector(`label[for="${r.id}"]`)?.textContent) || "");
+    normalizar(
+      r.closest("label")?.textContent ||
+        (r.id && doc.querySelector(`label[for="${CSS.escape(r.id)}"]`)?.textContent) ||
+        r.getAttribute("aria-label") ||
+        r.nextElementSibling?.textContent ||
+        r.nextSibling?.textContent ||
+        r.parentElement?.textContent ||
+        ""
+    );
+
+  // Para as mensagens: o que há de radios na tela ([x] marcado), só texto de interface.
+  const resumoRadios = (doc) =>
+    [...doc.querySelectorAll('input[type="radio"]')]
+      .map((r) => `${r.checked ? "[x]" : "[ ]"} ${rotuloDe(doc, r).slice(0, 38) || "(sem rotulo)"}${r.disabled ? " (desabilitado)" : ""}`)
+      .join(" | ") || "nenhum radio";
 
   // SEI real: opções "Todos os documentos disponíveis" / "Todos exceto selecionados" / "Apenas selecionados"
   function opcaoTodos(doc) {
     const radios = [...doc.querySelectorAll('input[type="radio"]')];
     return (
       radios.find((r) => rotuloDe(doc, r).startsWith("todos os documentos")) ||
-      radios.find((r) => rotuloDe(doc, r).includes("todos") && !rotuloDe(doc, r).includes("exceto"))
+      radios.find((r) => rotuloDe(doc, r).includes("todos") && !rotuloDe(doc, r).includes("exceto")) ||
+      (radios.length === 3 && radios.every((r) => !rotuloDe(doc, r)) ? radios[0] : null)
     );
   }
 
   function marcarTodos(doc) {
     const todos = opcaoTodos(doc);
     if (todos) {
-      todos.click();
+      if (!todos.checked) todos.click();
       return todos.checked ? "todos" : 0;
     }
     // sem a opção "todos": marca as caixas de cada documento
@@ -85,8 +117,8 @@
     mostrar("Abrindo a tela de gerar PDF…");
     link.click();
 
-    const alvo = await aguardar(acharBotaoGerar);
-    if (!alvo) return mostrar('A tela "Gerar PDF" não abriu. Clique no ícone de PDF e depois em "Gerar".', "erro");
+    const alvo = await aguardar(acharBotaoGerar, 60);
+    if (!alvo) return mostrar(`A tela "Gerar PDF" não abriu (botões vistos: ${botoesVistos()}). Clique no ícone de PDF e depois em "Gerar".`, "erro");
     const { seiModoTeste } = await chrome.storage.local.get({ seiModoTeste: false });
     if (seiModoTeste) {
       // Só confere a tela: não marca, não gera, não baixa nada.
@@ -101,7 +133,7 @@
       return;
     }
     const n = marcarTodos(alvo.doc);
-    if (!n) return mostrar('Não consegui escolher os documentos. Marque "Todos os documentos disponíveis" e clique em Gerar.', "erro");
+    if (!n) return mostrar(`Não consegui escolher os documentos (radios: ${resumoRadios(alvo.doc)}). Marque "Todos os documentos disponíveis" e clique em Gerar.`, "erro");
     mostrar(`Gerando o PDF com ${n === "todos" ? "todos os" : n} documentos… O SEI pode demorar em processos grandes.`);
     alvo.botao.click();
     const { capturarDownloadsSei } = await chrome.storage.local.get({ capturarDownloadsSei: false });
