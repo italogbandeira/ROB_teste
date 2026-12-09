@@ -23,11 +23,13 @@ import secrets
 import sqlite3
 import sys
 import time
+import tempfile
 import urllib.error
 import urllib.request
 from datetime import datetime, time as hora
 from pathlib import Path
 
+import httpx
 from playwright.sync_api import Error as ErroPlaywright
 from playwright.sync_api import TimeoutError as TempoEsgotado
 from playwright.sync_api import sync_playwright
@@ -46,6 +48,28 @@ LINKS = ('a.processoVisualizado, a.processoNaoVisualizado, '
 PROXIMA = ('#lnkInfraProximaPaginaSuperior, #lnkInfraProximaPaginaInferior, a[id*="ProximaPagina"], '
            'a:has-text("Próxima"), a[title*="Próxima" i]')
 SENHA = 'input[type="password"], #pwdSenha'
+
+
+# ---------- registro (log) ----------
+
+LOG = [None]  # arquivo da rodada, definido em main()
+
+
+def limpar(texto: str) -> str:
+    """Nada de dado de processo no log: números longos viram #, e-mail some e endereço perde a parte
+    depois do `?` (é onde o SEI põe identificadores)."""
+    texto = re.sub(r"(https?://[^\s?#]+)[?#]\S*", r"\1", str(texto))
+    texto = re.sub(r"\S+@\S+", "[e-mail]", texto)
+    return re.sub(r"\d{6,}", "#", texto)[:600]
+
+
+def registrar(texto: str = "", mascarar: bool = True) -> None:
+    """Mostra na tela e acrescenta ao arquivo de log da rodada (com hora)."""
+    texto = (limpar(texto) if mascarar else str(texto)) if texto else ""
+    print(texto)
+    if LOG[0]:
+        with LOG[0].open("a", encoding="utf-8") as f:
+            f.write(f"{datetime.now():%H:%M:%S} {texto}\n")
 
 
 # ---------- agente ----------
@@ -125,7 +149,7 @@ def esperar_login(pg, limite_min: int = 30) -> bool:
     """Se aparecer a tela de login, espera a pessoa entrar (a janela do robô é visível)."""
     if not pg.locator(SENHA).count():
         return True
-    print("⚠ O SEI pediu login. Entre na janela do robô; eu continuo sozinho depois.")
+    registrar("⚠ O SEI pediu login. Entre na janela do robô; eu continuo sozinho depois.")
     fim = time.time() + limite_min * 60
     while time.time() < fim:
         if parar_pedido():
@@ -150,11 +174,47 @@ def tratar(ctx, href: str, tempo_max_min: int, ver) -> tuple[str, float]:
     """Um processo, do clique no SEI até a planilha. Devolve ("ok"|"erro:<motivo>", segundos)."""
     inicio = time.time()
     antes = {p["id"] for p in agente("/processos")}
-    pg = ctx.new_page()
+    pg = None
+    baixados: list = []     # downloads que o SEI entregou (nesta aba ou em abas novas)
+    pdfs_vistos: list = []  # PDF aberto na tela em vez de baixado
+    abas = [0]  # conta também a aba do próprio processo
+
+    def ouvir(pagina) -> None:
+        def baixou(d) -> None:
+            baixados.append(d)
+            registrar(f"    download iniciado ({Path(d.suggested_filename).suffix or 'sem extensão'})")
+
+        def dialogo(dlg) -> None:
+            registrar(f"    diálogo do SEI ({dlg.type}): {dlg.message[:100]}")
+            dlg.dismiss()
+
+        pagina.on("download", baixou)
+        pagina.on("dialog", dialogo)
+        pagina.on("pageerror", lambda e: registrar(f"    erro de script na página: {str(e)[:140]}"))
+        pagina.on("requestfailed", lambda r: registrar(f"    pedido falhou: {r.method} {r.url} ({r.failure})"))
+
+    def nova_aba(pagina) -> None:
+        abas[0] += 1
+        registrar(f"    aba aberta (total no processo: {abas[0]})")
+        ouvir(pagina)
+
+    def resposta(r) -> None:
+        try:
+            if r.ok and "application/pdf" in (r.headers.get("content-type") or ""):
+                pdfs_vistos.append(r)
+                registrar(f"    PDF aberto na tela: status {r.status}, {r.headers.get('content-length', '?')} bytes")
+        except ErroPlaywright:
+            pass
+
+    ctx.on("page", nova_aba)
+    ctx.on("response", resposta)
     try:
+        pg = ctx.new_page()  # o ouvinte de nova aba já liga os registros nela
         pg.goto(href, wait_until="domcontentloaded", timeout=90000)
+        registrar(f"    processo aberto (quadros na página: {len(pg.frames)})")
         try:
             pg.wait_for_selector("#agente-barra button", timeout=60000)
+            registrar(f"    barra da extensão apareceu ({time.time() - inicio:.0f}s)")
         except TempoEsgotado:
             return ("erro:sessão expirada" if pg.locator(SENHA).count() else "erro:barra da extensão não apareceu"), time.time() - inicio
         pg.wait_for_load_state("load", timeout=90000)
@@ -167,19 +227,55 @@ def tratar(ctx, href: str, tempo_max_min: int, ver) -> tuple[str, float]:
             pg.wait_for_function("['ok','erro'].includes(document.querySelector('#agente-barra .agente-msg')?.dataset.tipo)",
                                  timeout=90000)
             tipo, texto = pg.locator(msg).get_attribute("data-tipo"), pg.locator(msg).inner_text()
+            registrar(f"    extensão, tentativa {_tentativa + 1}: {tipo} - {texto[:300]}")
             if tipo == "ok" or not re.search(r"Não achei o ícone|não abriu", texto):
                 break
         if tipo != "ok":
-            return f"erro:extensão: {texto[:90]}", time.time() - inicio
+            return f"erro:extensão: {texto[:400]}", time.time() - inicio
         limite = time.time() + tempo_max_min * 60
-        novo = None
-        while time.time() < limite and not novo:  # o SEI gera o PDF e o download entra na fila
-            novo = next((p for p in agente("/processos") if p["id"] not in antes), None)
-            time.sleep(3)
-        if not novo:
-            return "erro:o PDF não chegou ao agente", time.time() - inicio
+        registrar(f"    clique em Gerar feito ({time.time() - inicio:.0f}s); esperando o SEI entregar o PDF")
+        pdf, ultimo_aviso = None, time.time()
+        while pdf is None and time.time() < limite:  # o SEI gera o PDF e o entrega como download
+            pg.wait_for_timeout(1000)
+            if baixados:
+                d = baixados.pop(0)
+                with tempfile.TemporaryDirectory() as pasta:
+                    destino = Path(pasta) / "processo.pdf"
+                    d.save_as(destino)
+                    dados = destino.read_bytes()
+            elif pdfs_vistos:
+                try:
+                    dados = pdfs_vistos.pop(0).body()
+                except ErroPlaywright:
+                    continue
+            else:
+                dados = None
+                if time.time() - ultimo_aviso >= 30:
+                    ultimo_aviso = time.time()
+                    barra = pg.locator(msg).inner_text() if pg.locator(msg).count() else ""
+                    registrar(f"    …esperando o SEI entregar o PDF ({time.time() - inicio:.0f}s) · downloads vistos: 0 · "
+                          f"abas abertas: {abas[0]} · extensão: {barra[:70]}")
+            if dados is not None:
+                if dados[:4] == b"%PDF":
+                    pdf = dados
+                else:
+                    registrar(f"    arquivo recebido não é PDF ({len(dados)} bytes); ignorado")
+        if pdf is None:
+            return "erro:o SEI não entregou o PDF", time.time() - inicio
+        registrar(f"    PDF recebido ({len(pdf) / 1e6:.1f} MB); enviando ao agente")
+        resposta_agente = httpx.post(AGENTE_URL[0] + "/processos", headers={**CABECALHO, "X-Agente-Token": token_do_agente()},
+                                     files={"arquivo": ("processo.pdf", pdf, "application/pdf")}, timeout=600)
+        if resposta_agente.status_code != 202:
+            return f"erro:agente recusou o PDF ({resposta_agente.status_code})", time.time() - inicio
+        novo = {"id": resposta_agente.json()["id"]}
+        ultima_etapa = None
         while time.time() < limite:
             item = agente(f"/processos/{novo['id']}")
+            etapa = (item["situacao"], (item.get("andamento") or {}).get("etapa"), (item.get("andamento") or {}).get("percentual", 0) // 10)
+            if etapa != ultima_etapa:
+                ultima_etapa = etapa
+                a = item.get("andamento") or {}
+                registrar(f"    agente: {item['situacao']}" + (f" · {a.get('etapa')} {a.get('percentual', 0)}% ({a.get('segundos', 0)}s)" if a else ""))
             if item["situacao"] == "erro":
                 return "erro:agente não conseguiu ler", time.time() - inicio
             if item["situacao"] == "pronto":
@@ -189,9 +285,16 @@ def tratar(ctx, href: str, tempo_max_min: int, ver) -> tuple[str, float]:
             time.sleep(5)
         return "erro:tempo esgotado na leitura", time.time() - inicio
     except (TempoEsgotado, ErroPlaywright, OSError) as e:
+        registrar(f"    exceção: {type(e).__name__}: {str(e).splitlines()[0][:200] if str(e) else ''}")
         return f"erro:{type(e).__name__}", time.time() - inicio
     finally:
-        pg.close()
+        ctx.remove_listener("page", nova_aba)
+        ctx.remove_listener("response", resposta)
+        try:
+            if pg:
+                pg.close()
+        except ErroPlaywright:
+            pass
 
 
 def main() -> int:
@@ -210,96 +313,134 @@ def main() -> int:
     args = ap.parse_args()
 
     if not re.fullmatch(r"http://(127\.0\.0\.1|localhost):\d+", args.agente):
-        print("O agente precisa estar em 127.0.0.1.")
+        registrar("O agente precisa estar em 127.0.0.1.")
         return 1
     AGENTE_URL[0] = args.agente
     try:
         saude = agente("/saude")
     except urllib.error.HTTPError as e:
-        print("O agente recusou o token." if e.code == 401 else f"O agente respondeu {e.code}.",
-              "Confira o arquivo token.txt em ~/.agente-sei-sici.")
+        registrar(("O agente recusou o token." if e.code == 401 else f"O agente respondeu {e.code}.")
+                  + " Confira o arquivo token.txt em ~/.agente-sei-sici.")
         return 1
     except OSError:
-        print("O agente não está ligado. Abra o atalho “Ligar agente SEI-SICI” e tente de novo.")
+        registrar("O agente não está ligado. Abra o atalho “Ligar agente SEI-SICI” e tente de novo.")
         return 1
-    print(f"Agente ligado (modelo {'pronto' if saude['modelo_disponivel'] else 'INDISPONÍVEL'}).")
+    registrar(f"Agente ligado (modelo {'pronto' if saude['modelo_disponivel'] else 'INDISPONÍVEL'}).")
     BASE.mkdir(parents=True, exist_ok=True)
+    (BASE / "logs").mkdir(exist_ok=True)
+    LOG[0] = BASE / "logs" / f"robo-{datetime.now():%Y-%m-%d_%H%M%S}.log"
     (BASE / "parar.txt").unlink(missing_ok=True)
+    registrar(f"Log desta rodada: {LOG[0]}", mascarar=False)
     sem_dormir()
     caderno = Caderno(Path(args.caderno))
     stats = {"ok": 0, "pulados": 0, "erros": 0}
     tempos: list[float] = []
     falhas: list[str] = []
 
-    with sync_playwright() as p:
+    def abrir(p):
+        """Abre o Chrome do robô (perfil guardado), configura a extensão e espera a lista de processos."""
         ctx = p.chromium.launch_persistent_context(
             args.perfil, channel="chromium", headless=args.sem_tela, accept_downloads=True,
             args=[f"--disable-extensions-except={EXT}", f"--load-extension={EXT}"])
         sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker", timeout=15000)
-        sw.evaluate("([url, token]) => chrome.storage.local.set({servico: url, token, capturarDownloadsSei: true, apagarPdfBaixado: true})",
+        sw.evaluate("([url, token]) => chrome.storage.local.set({servico: url, token, capturarDownloadsSei: false, apagarPdfBaixado: false})",
                     [args.agente, token_do_agente()])
         lista = ctx.new_page()
         lista.goto(args.sei, wait_until="domcontentloaded", timeout=90000)
         if not esperar_login(lista):
-            print("Sem login. Parando.")
-            ctx.close()
-            return 1
+            return ctx, None
         lista.wait_for_selector(LINKS, timeout=120000)
+        return ctx, lista
 
+    def fechar(ctx) -> None:
+        try:
+            ctx.close()
+        except Exception:  # noqa: BLE001 - a janela pode já ter sido fechada
+            pass
+
+    def percorrer(ctx, lista) -> None:
+        """Passa por todas as páginas da lista; quem já foi feito é pulado (por isso dá para recomeçar do início)."""
         pagina = 0
         primeiro_da_pagina_anterior = None
-        try:
-            while True:
-                pagina += 1
-                itens = listar(lista)
-                if args.diagnostico:
-                    print(f"[diagnóstico] página {pagina}: {len(itens)} processos na tela; "
+        while True:
+            pagina += 1
+            itens = listar(lista)
+            if args.diagnostico:
+                registrar(f"[diagnóstico] página {pagina}: {len(itens)} processos na tela; "
                           f"botão de próxima página: {'sim' if lista.locator(PROXIMA).count() else 'não'}")
-                    break
-                if not itens or itens[0] == primeiro_da_pagina_anterior:
-                    break
-                primeiro_da_pagina_anterior = itens[0]
-                for pos, (numero, href) in enumerate(itens, start=1):
+                return
+            if not itens or itens[0] == primeiro_da_pagina_anterior:
+                return
+            primeiro_da_pagina_anterior = itens[0]
+            for pos, (numero, href) in enumerate(itens, start=1):
+                if parar_pedido():
+                    raise KeyboardInterrupt
+                if caderno.feito(numero, args.tentativas):
+                    stats["pulados"] += 1
+                    continue
+                while not dentro_da_janela(args.janela):
+                    registrar("Fora do horário; esperando…")
+                    time.sleep(60)
                     if parar_pedido():
                         raise KeyboardInterrupt
-                    if caderno.feito(numero, args.tentativas):
-                        stats["pulados"] += 1
-                        continue
-                    while not dentro_da_janela(args.janela):
-                        print("Fora do horário; esperando…")
-                        time.sleep(60)
-                        if parar_pedido():
-                            raise KeyboardInterrupt
-                    status, seg = tratar(ctx, href, args.tempo_max,
-                                         lambda item: None)
-                    caderno.marcar(numero, "ok" if status == "ok" else "erro", seg)
-                    if status == "ok":
-                        stats["ok"] += 1
-                        tempos.append(seg)
-                    else:
-                        stats["erros"] += 1
-                        falhas.append(f"página {pagina}, nº {pos}: {status[5:]}")
-                    print(f"[página {pagina}, nº {pos}] {status} em {seg:.0f}s")
-                    if status == "erro:sessão expirada" and not esperar_login(lista):
-                        raise KeyboardInterrupt
-                    if args.max and stats["ok"] >= args.max:
-                        raise KeyboardInterrupt
-                    time.sleep(random.uniform(0.6, 1.6) * args.pausa)  # ritmo irregular, sem sobrecarregar o SEI
-                proxima = lista.locator(PROXIMA)
-                if not proxima.count():
+                registrar(f"[página {pagina}, nº {pos}] abrindo")
+                status, seg = tratar(ctx, href, args.tempo_max, lambda item: None)
+                if status.startswith("erro:TargetClosed"):  # o Chrome fechou no meio: reabre e tenta de novo
+                    raise ErroPlaywright("o Chrome do robô fechou")
+                caderno.marcar(numero, "ok" if status == "ok" else "erro", seg)
+                if status == "ok":
+                    stats["ok"] += 1
+                    tempos.append(seg)
+                else:
+                    stats["erros"] += 1
+                    falhas.append(f"página {pagina}, nº {pos}: {status[5:]}")
+                registrar(f"[página {pagina}, nº {pos}] {status} em {seg:.0f}s")
+                if status == "erro:sessão expirada" and not esperar_login(lista):
+                    raise KeyboardInterrupt
+                if args.max and stats["ok"] >= args.max:
+                    raise KeyboardInterrupt
+                time.sleep(random.uniform(0.6, 1.6) * args.pausa)  # ritmo irregular, sem sobrecarregar o SEI
+            proxima = lista.locator(PROXIMA)
+            if not proxima.count():
+                return
+            proxima.first.click()
+            lista.wait_for_load_state("domcontentloaded")
+            lista.wait_for_selector(LINKS, timeout=60000)
+
+    reaberturas = 0
+    with sync_playwright() as p:
+        ctx = None
+        try:
+            while True:
+                try:
+                    if ctx is None:
+                        ctx, lista = abrir(p)
+                        if lista is None:
+                            registrar("Sem login. Parando.")
+                            break
+                    percorrer(ctx, lista)
                     break
-                proxima.first.click()
-                lista.wait_for_load_state("domcontentloaded")
-                lista.wait_for_selector(LINKS, timeout=60000)
+                except (ErroPlaywright, TempoEsgotado) as e:  # Chrome fechou ou a lista não carregou
+                    reaberturas += 1
+                    registrar(f"O Chrome do robô parou ({type(e).__name__}: {str(e).splitlines()[0][:120] if str(e) else ''}). "
+                              f"Reabrindo ({reaberturas}/3)…")
+                    if ctx is not None:
+                        fechar(ctx)
+                        ctx = None
+                    if reaberturas > 3:
+                        registrar("Muitas falhas do navegador. Parando.")
+                        break
+                    time.sleep(10)
         except KeyboardInterrupt:
-            print("Parando a pedido.")
+            registrar("Parando a pedido.")
         finally:
-            ctx.close()
+            if ctx is not None:
+                fechar(ctx)
 
     media = f"{sum(tempos) / len(tempos):.0f}s" if tempos else "-"
     relatorio = [f"Relatório {datetime.now():%d/%m/%Y %H:%M}", f"  lidos e concluídos: {stats['ok']} (média {media})",
                  f"  já feitos antes (pulados): {stats['pulados']}", f"  com erro: {stats['erros']}", *("    - " + f for f in falhas)]
-    print("\n".join(relatorio))
+    registrar("\n".join(relatorio))
     (BASE / f"robo-relatorio-{datetime.now():%Y-%m-%d_%H%M}.txt").write_text("\n".join(relatorio), encoding="utf-8")
     return 0 if not stats["erros"] else 2
 
