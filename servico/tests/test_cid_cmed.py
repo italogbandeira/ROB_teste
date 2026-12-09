@@ -58,3 +58,17 @@ def test_cartao_sus_nao_vira_crm():
     assert RE_CRM.search("Cartão Nacional de Saúde: CRM 898 0012 3456 7890") is None
     assert RE_CRM.search("CNS CRM 123456") is None
     assert RE_CRM.search("Dr. Fulano CRM-PE 12345").group(1) == "12345"
+
+
+def test_numero_da_acao_vence_agravo_de_outro_tribunal():
+    from app.extrator import _ordenar_cnj, _escolher
+    from app.modelos import Campo, Origem
+    agravo = Campo(valor="5022175-84.2019.4.04.0000", situacao=Situacao.CONFERIDO, origem=Origem(documento="decisao_judicial", pagina=10))
+    acao = Campo(valor="0814846-70.2022.4.05.8300", situacao=Situacao.CONFERIDO, origem=Origem(documento="decisao_judicial", pagina=22))
+    escolhido = _escolher(_ordenar_cnj([agravo, acao]), "Nº processo judicial")
+    assert escolhido.valor == acao.valor and escolhido.origem.pagina == 22
+    assert escolhido.situacao == Situacao.REVISAR and agravo.valor in escolhido.motivo  # mostra os dois
+    # sem número de PE, vale o tipo do documento
+    a = Campo(valor="5022175-84.2019.4.04.0000", situacao=Situacao.CONFERIDO, origem=Origem(documento="decisao_judicial", pagina=3))
+    b = Campo(valor="5000001-02.2020.4.04.7000", situacao=Situacao.CONFERIDO, origem=Origem(documento="peticao_inicial", pagina=8))
+    assert _ordenar_cnj([a, b])[0] is b

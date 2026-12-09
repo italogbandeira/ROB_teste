@@ -293,7 +293,7 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
         cpf_autor=_escolher(cand["cpf_autor"], "CPF"),
         nome_autor=_escolher(cand["nome_autor"], "Nome"),
         numero_sei=_escolher(cand["numero_sei"], "Nº SEI"),
-        numero_processo_judicial=_escolher(cand["numero_processo_judicial"], "Nº processo judicial"),
+        numero_processo_judicial=_escolher(_ordenar_cnj(cand["numero_processo_judicial"]), "Nº processo judicial"),
         requerido=_escolher(cand["requerido"], "Requerido"),
         data_envio_sei_pge=_escolher(cand["data_envio_sei_pge"], "Data de envio"),
         tipo_constricao=_escolher(cand["tipo_constricao"], "Tipo de constrição"),
@@ -320,6 +320,24 @@ def extrair(docs: list[DocumentoSeparado], modelo: ModeloJSON | None,
         valores=valores,
         avisos=avisos,
     )
+
+
+# Justiça de Pernambuco: TRF5 (JF de PE) = 4.05 e TJPE = 8.17. Número de outro tribunal costuma ser
+# de recurso ou de processo citado (ex.: agravo no TRF4) e não o da ação.
+TRIBUNAIS_DA_ACAO = {"405", "817"}
+
+
+def _ordenar_cnj(candidatos: list[Campo]) -> list[Campo]:
+    """Quando há mais de um número no processo, o da ação vem primeiro: tribunal de Pernambuco,
+    depois o tipo de documento (ofício/petição antes de decisão), depois a ordem no PDF.
+    O painel continua pedindo revisão e listando os outros."""
+    def chave(c: Campo):
+        d = v.digitos(c.valor or "")
+        tribunal = d[13:16] if len(d) == 20 else ""
+        tipo = c.origem.documento if c.origem else ""
+        return (tribunal not in TRIBUNAIS_DA_ACAO,
+                PRIORIDADE_PARTES.index(tipo) if tipo in PRIORIDADE_PARTES else len(PRIORIDADE_PARTES))
+    return sorted(candidatos, key=chave)  # sorted é estável: empate mantém a ordem do PDF
 
 
 PRIORIDADE_PARTES = ["oficio_pge", "peticao_inicial", "decisao_liminar", "decisao_judicial"]
