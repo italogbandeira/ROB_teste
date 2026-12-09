@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import queue
+import secrets
 import threading
 import time
 from datetime import datetime, timezone
@@ -27,6 +28,21 @@ from .modelos import Ignorado, Marcador
 
 PASTA_DADOS = Path(os.environ.get("AGENTE_DADOS", Path.home() / ".agente-sei-sici"))
 TOKEN = os.environ.get("AGENTE_TOKEN", "")  # mesmo valor configurado na extensão
+
+
+def carregar_token() -> str:
+    """Código secreto que a extensão e o robô enviam em X-Agente-Token. Vem de AGENTE_TOKEN ou do arquivo
+    `token.txt` na pasta de dados, criado com um valor aleatório na primeira vez. Sem ele, outra extensão
+    instalada no navegador conseguiria ler os dados do agente."""
+    if TOKEN:
+        return TOKEN
+    arquivo = PASTA_DADOS / "token.txt"
+    if arquivo.exists() and (valor := arquivo.read_text(encoding="utf-8").strip()):
+        return valor
+    PASTA_DADOS.mkdir(parents=True, exist_ok=True)
+    valor = secrets.token_urlsafe(32)
+    arquivo.write_text(valor, encoding="utf-8")
+    return valor
 TAMANHO_MAX = 200 * 1024 * 1024
 PLANILHA_MAX = 50 * 1024 * 1024
 FOLGA_FORMULARIO = 1024 * 1024  # cabeçalhos do multipart em volta do PDF
@@ -36,6 +52,14 @@ MAX_PDFS_EM_MEMORIA = 2  # PDFs esperando o robô concluir e guardar na pasta de
 
 # Sem isto o Starlette grava em arquivo temporário todo envio maior que 1 MB.
 MultiPartParser.spool_max_size = TAMANHO_MAX + FOLGA_FORMULARIO
+
+
+HOSTS_PERMITIDOS = {"127.0.0.1", "localhost", "testserver"}  # testserver: cliente de teste do FastAPI
+
+
+def host_permitido(host: str) -> bool:
+    """Barra "DNS rebinding": site mau que aponta o próprio nome para 127.0.0.1 chega com outro Host."""
+    return host.rsplit(":", 1)[0].strip("[]") in HOSTS_PERMITIDOS if host.count(":") <= 1 else False
 
 
 def origem_permitida(origem: str) -> bool:
@@ -108,7 +132,7 @@ def processar_pdf(conteudo: bytes, modelo: ModeloJSON | None, lido: tuple[list, 
 
 
 def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | None = None,
-              usar_ollama: bool = True) -> FastAPI:
+              usar_ollama: bool = True, token: str | None = None) -> FastAPI:
     app = FastAPI(title="Agente SEI → SICI", docs_url=None, redoc_url=None, openapi_url=None)
     store = armazenamento or Armazenamento(PASTA_DADOS / "agente.db")
     memoria.usar(store)
@@ -208,6 +232,8 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
     @app.middleware("http")
     async def barrar_antes_de_ler(request: Request, chamar):
         """Como o envio fica em memória, recusa origem e tamanho antes de ler o corpo."""
+        if not host_permitido(request.headers.get("host", "")):
+            return JSONResponse({"detail": "Host não permitido"}, 403)
         if not origem_permitida(request.headers.get("origin", "")):
             return JSONResponse({"detail": "Origem não permitida"}, 403)
         if request.method == "POST":
@@ -222,7 +248,8 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
         """Bloqueia sites abertos no navegador que tentem chamar o serviço local."""
         if not origem_permitida(request.headers.get("origin", "")):
             raise HTTPException(403, "Origem não permitida")
-        if TOKEN and request.headers.get("x-agente-token") != TOKEN:
+        esperado = token or TOKEN
+        if esperado and not secrets.compare_digest(request.headers.get("x-agente-token", ""), esperado):
             raise HTTPException(401, "Token inválido")
 
     @app.get("/saude", dependencies=[Depends(so_extensao)])
@@ -402,4 +429,6 @@ def principal() -> None:
     import uvicorn
 
     porta = int(os.environ.get("AGENTE_PORTA", "8765"))
-    uvicorn.run(criar_app(), host="127.0.0.1", port=porta, log_level="info", access_log=False)
+    token = carregar_token()
+    print(f"Token do agente: arquivo {PASTA_DADOS / 'token.txt'} (cole na extensão: Opções > Token do agente)")
+    uvicorn.run(criar_app(token=token), host="127.0.0.1", port=porta, log_level="info", access_log=False)

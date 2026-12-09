@@ -23,6 +23,7 @@ import secrets
 import sqlite3
 import sys
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, time as hora
 from pathlib import Path
@@ -49,8 +50,18 @@ SENHA = 'input[type="password"], #pwdSenha'
 
 # ---------- agente ----------
 
+def token_do_agente() -> str:
+    """O mesmo token que o agente exige: AGENTE_TOKEN ou o arquivo token.txt da pasta de dados."""
+    import os
+    if valor := os.environ.get("AGENTE_TOKEN"):
+        return valor
+    arquivo = BASE / "token.txt"
+    return arquivo.read_text(encoding="utf-8").strip() if arquivo.exists() else ""
+
+
 def agente(caminho: str, metodo: str = "GET"):
-    req = urllib.request.Request(AGENTE_URL[0] + caminho, headers=CABECALHO, method=metodo)
+    req = urllib.request.Request(AGENTE_URL[0] + caminho, headers={**CABECALHO, "X-Agente-Token": token_do_agente()},
+                                 method=metodo)
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.load(r)
 
@@ -204,6 +215,10 @@ def main() -> int:
     AGENTE_URL[0] = args.agente
     try:
         saude = agente("/saude")
+    except urllib.error.HTTPError as e:
+        print("O agente recusou o token." if e.code == 401 else f"O agente respondeu {e.code}.",
+              "Confira o arquivo token.txt em ~/.agente-sei-sici.")
+        return 1
     except OSError:
         print("O agente não está ligado. Abra o atalho “Ligar agente SEI-SICI” e tente de novo.")
         return 1
@@ -221,7 +236,8 @@ def main() -> int:
             args.perfil, channel="chromium", headless=args.sem_tela, accept_downloads=True,
             args=[f"--disable-extensions-except={EXT}", f"--load-extension={EXT}"])
         sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker", timeout=15000)
-        sw.evaluate("(url) => chrome.storage.local.set({servico: url, capturarDownloadsSei: true, apagarPdfBaixado: true})", args.agente)
+        sw.evaluate("([url, token]) => chrome.storage.local.set({servico: url, token, capturarDownloadsSei: true, apagarPdfBaixado: true})",
+                    [args.agente, token_do_agente()])
         lista = ctx.new_page()
         lista.goto(args.sei, wait_until="domcontentloaded", timeout=90000)
         if not esperar_login(lista):

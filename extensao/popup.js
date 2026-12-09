@@ -29,7 +29,10 @@ async function atualizar() {
   const st = $("status");
   if (!s.ok) {
     st.className = "status erro";
-    st.textContent = "Agente desligado. Abra o atalho “Ligar agente SEI-SICI”.";
+    st.textContent = /token/i.test(s.erro || "")
+      ? "O agente está ligado, mas pede o token. Abra Opções e cole o token do agente."
+      : "Agente desligado. Abra o atalho “Ligar agente SEI-SICI”.";
+    if (/token/i.test(s.erro || "")) $("opcoes").open = true;
     mostrarAndamento($("trabalho"), null);
     return;
   }
@@ -149,6 +152,11 @@ chrome.storage.local.get({ seiModoTeste: false }).then((c) => {
   $("modoTeste").checked = c.seiModoTeste;
   if (c.seiModoTeste) $("opcoes").open = true;
 });
+chrome.storage.local.get({ token: "" }).then((c) => ($("token").value = c.token));
+$("token").onchange = async (e) => {
+  await chrome.storage.local.set({ token: e.target.value.trim() });
+  atualizar();
+};
 $("modoTeste").onchange = (e) => chrome.storage.local.set({ seiModoTeste: e.target.checked });
 
 chrome.storage.local.get({ apagarPdfBaixado: true }).then((c) => ($("apagarPdf").checked = c.apagarPdfBaixado));

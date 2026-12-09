@@ -53,7 +53,7 @@ def pasta_da_planilha() -> Path:
 def _celula(valor: object) -> str:
     """Texto vindo de PDF nunca vira fórmula do Excel."""
     texto = "" if valor is None else str(valor)
-    return "'" + texto if re.match(r"^[=+@]|^-(?!\d)", texto) else texto
+    return "'" + texto if re.match(r"^[=+@\t\r]|^-(?!\d)", texto) else texto
 
 
 def _pegar(r: dict, caminho: tuple[str, ...]):

@@ -67,7 +67,7 @@ Configuração por variável de ambiente (opcional):
 | `AGENTE_OLLAMA_MODELO` | `qwen2.5:7b` | Modelo do Ollama |
 | `AGENTE_OLLAMA_URL` | `http://127.0.0.1:11434` | Só aceita endereço local |
 | `AGENTE_PORTA` | `8765` | Porta do serviço |
-| `AGENTE_TOKEN` | vazio | Token que a extensão envia em `X-Agente-Token` |
+| `AGENTE_TOKEN` | arquivo `token.txt` | Token exigido pelo agente (`X-Agente-Token`). Se não definido, é criado ao ligar em `~/.agente-sei-sici/token.txt`; cole-o em Opções > Token do agente na extensão. O robô lê sozinho |
 | `AGENTE_DADOS` | `~/.agente-sei-sici` | Onde fica o banco SQLite |
 
 > **Por enquanto o SICI está fora do fluxo.** O agente lê o processo e mostra os dados no painel

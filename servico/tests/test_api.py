@@ -119,3 +119,27 @@ def test_ollama_so_local():
     with pytest.raises(ValueError):
         Ollama(url="http://10.0.0.5:11434")
     Ollama(url="http://127.0.0.1:11434")
+
+
+def test_barra_dns_rebinding(cliente):
+    c, _ = cliente
+    assert c.get("/saude", headers={"host": "site-mau.com"}).status_code == 403
+    assert c.get("/saude", headers={"host": "127.0.0.1:8765"}).status_code == 200
+    assert c.get("/saude", headers={"host": "localhost:8765"}).status_code == 200
+
+
+def test_token_obrigatorio_quando_configurado(tmp_path, modelo):
+    c = TestClient(criar_app(Armazenamento(tmp_path / "t.db"), modelo=modelo, token="segredo-de-teste"))
+    assert c.get("/saude", headers=EXT).status_code == 401
+    assert c.get("/saude", headers={**EXT, "x-agente-token": "errado"}).status_code == 401
+    assert c.get("/saude", headers={**EXT, "x-agente-token": "segredo-de-teste"}).status_code == 200
+    assert c.get("/fichas/exportar", headers=EXT).status_code == 401 and c.delete("/memoria", headers=EXT).status_code == 401
+
+
+def test_token_gerado_na_primeira_vez(tmp_path, monkeypatch):
+    from app import main as principal
+    monkeypatch.setattr(principal, "PASTA_DADOS", tmp_path)
+    monkeypatch.setattr(principal, "TOKEN", "")
+    primeiro = principal.carregar_token()
+    assert len(primeiro) >= 32 and (tmp_path / "token.txt").read_text(encoding="utf-8") == primeiro
+    assert principal.carregar_token() == primeiro   # estável nas próximas vezes
