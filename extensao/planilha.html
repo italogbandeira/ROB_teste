@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Análise de planilha — Agente SEI → SICI</title>
+  <style>
+    :root { --azul: #1f4e8c; --borda: #d5dbe4; --fundo: #f4f6fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.45 "Segoe UI", system-ui, sans-serif; color: #1c2430; background: var(--fundo); }
+    header { background: var(--azul); color: #fff; padding: 14px 24px; display: flex; align-items: center; gap: 12px; }
+    header img { width: 36px; height: 36px; }
+    h1 { font-size: 20px; margin: 0; }
+    main { max-width: 980px; margin: 0 auto; padding: 20px 24px 48px; }
+    .caixa { background: #fff; border: 1px solid var(--borda); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+    #soltar { border: 2px dashed #9db2d0; border-radius: 10px; padding: 28px; text-align: center; cursor: pointer; background: #fff; }
+    #soltar.sobre { background: #e8f0fb; border-color: var(--azul); }
+    #soltar strong { display: block; font-size: 18px; margin-bottom: 4px; }
+    small, .nota { color: #5a6676; }
+    button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--azul); background: #fff; color: var(--azul); cursor: pointer; }
+    button.principal { background: var(--azul); color: #fff; }
+    .cartoes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .cartao { background: #fff; border: 1px solid var(--borda); border-radius: 10px; padding: 14px 16px; }
+    .cartao .rotulo { font-size: 14px; color: #5a6676; }
+    .cartao .numero { font-size: 26px; font-weight: 700; color: var(--azul); overflow-wrap: anywhere; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--borda); }
+    th:first-child, td:first-child { text-align: left; }
+    tfoot td { font-weight: 700; border-top: 2px solid var(--azul); border-bottom: 0; }
+    .barra { height: 10px; background: #dfe8f5; border-radius: 5px; min-width: 90px; }
+    .barra i { display: block; height: 100%; background: var(--azul); border-radius: 5px; }
+    .colunas { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    label { display: block; font-size: 14px; color: #5a6676; }
+    select { width: 100%; font: inherit; padding: 6px; margin-top: 3px; }
+    .aviso { background: #fff7e0; border: 1px solid #ecd48a; border-radius: 8px; padding: 8px 12px; margin: 6px 0; }
+    .erro { background: #fde8e8; border-color: #e5a0a0; }
+    h2 { font-size: 17px; margin: 0 0 10px; }
+    .topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  </style>
+</head>
+<body>
+  <header><img src="robo.svg" alt=""><h1>Análise de planilha de processos</h1></header>
+  <main>
+    <div id="soltar" tabindex="0" role="button">
+      <strong>Jogue a planilha aqui ou clique para escolher</strong>
+      <small>.xlsx ou .csv. A planilha é lida só na memória do agente local e não é guardada.</small>
+    </div>
+    <input id="arquivo" type="file" accept=".xlsx,.csv,.txt" hidden>
+    <div id="mensagem"></div>
+    <div id="resultado" hidden>
+      <div class="cartoes">
+        <div class="cartao"><div class="rotulo">Processos</div><div class="numero" id="totProcessos"></div></div>
+        <div class="cartao"><div class="rotulo">Total despendido</div><div class="numero" id="totDespendido"></div></div>
+        <div class="cartao"><div class="rotulo">Total solicitado ao MS</div><div class="numero" id="totSolicitado"></div></div>
+      </div>
+      <div class="caixa" style="margin-top:16px">
+        <div class="topo"><h2>Por ano</h2><button id="copiar" type="button">Copiar tabela</button></div>
+        <table>
+          <thead><tr><th>Ano</th><th>Processos</th><th></th><th>Despendido</th><th>Solicitado ao MS</th></tr></thead>
+          <tbody id="linhas"></tbody>
+          <tfoot id="rodape"></tfoot>
+        </table>
+      </div>
+      <div class="caixa">
+        <h2>Colunas usadas</h2>
+        <p class="nota">O agente escolheu pelo nome do cabeçalho. Procuro primeiro a data de envio do SEI. Linhas sem número, data nem valor não contam como processo. Se estiver errado, troque aqui.</p>
+        <div class="colunas">
+          <label>Ano analisado<select id="filtroAno"></select></label>
+          <label>Data usada para o ano (padrão: envio do SEI)<select id="colData"></select></label>
+          <label>Valor despendido<select id="colDespendido"></select></label>
+          <label>Valor solicitado ao MS<select id="colSolicitado"></select></label>
+        </div>
+      </div>
+    </div>
+  </main>
+  <script src="planilha.js"></script>
+</body>
+</html>

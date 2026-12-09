@@ -127,6 +127,7 @@ $("limpar").onclick = async () => {
 };
 
 $("painel").onclick = () => abrirPainel();
+$("planilha").onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL("planilha.html") });
 $("enviar").onclick = () => $("arquivo").click();
 // Envia direto da janela: passar o arquivo por mensagem estoura o limite em processos grandes.
 async function enviarArquivo(f) {

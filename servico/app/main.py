@@ -12,12 +12,13 @@ import time
 import uuid
 from pathlib import Path
 
+from starlette.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.formparsers import MultiPartParser
 
-from . import avaliacao, classificador, filtro, pdf, perguntar
+from . import avaliacao, classificador, filtro, pdf, perguntar, planilha
 from .armazenamento import Armazenamento
 from .extrator import consultas_previstas, extrair, paginas_para_reler
 from .llm import ModeloJSON, Ollama
@@ -26,6 +27,7 @@ from .modelos import Ignorado, Marcador
 PASTA_DADOS = Path(os.environ.get("AGENTE_DADOS", Path.home() / ".agente-sei-sici"))
 TOKEN = os.environ.get("AGENTE_TOKEN", "")  # mesmo valor configurado na extensão
 TAMANHO_MAX = 200 * 1024 * 1024
+PLANILHA_MAX = 50 * 1024 * 1024
 FOLGA_FORMULARIO = 1024 * 1024  # cabeçalhos do multipart em volta do PDF
 INTERVALO_EXPURGO = 3600  # segundos
 MAX_TEXTOS = 20  # processos com o texto das páginas na memória, para o chat
@@ -214,6 +216,20 @@ def criar_app(armazenamento: Armazenamento | None = None, modelo: ModeloJSON | N
     @app.get("/saude", dependencies=[Depends(so_extensao)])
     def saude() -> dict:
         return {"ok": True, "modelo_disponivel": obter_modelo() is not None, "na_fila": fila.qsize()}
+
+    @app.post("/planilha", dependencies=[Depends(so_extensao)])
+    async def planilha_resumo(arquivo: UploadFile = File(...), data: str | None = None,
+                              despendido: str | None = None, solicitado: str | None = None,
+                              ano: int | None = None) -> dict:
+        """Resumo por ano de uma planilha de processos. O arquivo só passa pela memória."""
+        conteudo = await arquivo.read(PLANILHA_MAX + 1)
+        if len(conteudo) > PLANILHA_MAX:
+            raise HTTPException(413, "Planilha maior que 50 MB")
+        try:
+            return await run_in_threadpool(planilha.analisar, conteudo, arquivo.filename or "",
+                                           data=data, despendido=despendido, solicitado=solicitado, ano_filtro=ano)
+        except planilha.ErroPlanilha as e:
+            raise HTTPException(422, str(e)) from e
 
     @app.post("/processos", status_code=202, dependencies=[Depends(so_extensao)])
     async def enviar(arquivo: UploadFile = File(...), tudo: bool = False) -> dict:
