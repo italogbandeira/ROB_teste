@@ -51,6 +51,22 @@ def _texto_seguro(texto: str | None) -> str | None:
     return re.sub(r"\d", "#", re.sub(r"\S+@\S+", "[e-mail]", texto))
 
 
+PALAVRA_PESSOAL = re.compile(
+    r"(?i)\b(paciente|autora?|sra?|senhora?|nome|cpf|rg|rua|avenida|nascid[oa]|nascimento|dra?|crm|"
+    r"filh[oa] de|menor|genitora?|requerente)\b"
+)
+
+
+def _sem_numero_longo(texto: str | None) -> str | None:
+    """Campo mantido como está (nome de remédio, destino): só tira sequências longas de dígitos
+    (código, registro, número de documento)."""
+    if texto is None:
+        return None
+    if len(texto.split()) > 10 or PALAVRA_PESSOAL.search(texto):
+        return "[texto livre]"
+    return re.sub(r"\d{6,}", "#", texto)
+
+
 def _campos(r: dict) -> list[tuple[str, dict]]:
     t, f = r["triagem"], r["farmaceutico"]
     saida = [(k, t[k]) for k in ("cpf_autor", "nome_autor", "numero_sei", "numero_processo_judicial", "requerido",
@@ -75,7 +91,7 @@ def montar(r: dict) -> list[dict]:
             "documento": origem.get("documento"),
             "pagina": origem.get("pagina"),
             "como": COMO.get(base, ""),
-            "molde": valor if base in SEM_MOLDE else moldar(valor),
+            "molde": _sem_numero_longo(valor) if base in SEM_MOLDE else moldar(valor),
             "motivo_agente": _texto_seguro(c.get("motivo")),
             "checagens": checagens.get(campo, []),
         })

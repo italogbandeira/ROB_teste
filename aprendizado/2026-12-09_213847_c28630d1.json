@@ -1,0 +1,150 @@
+{
+  "gerado_em": "2026-12-09T21:38:47",
+  "fichas": [
+    {
+      "campo": "cid",
+      "situacao": "conferido",
+      "documento": "laudo",
+      "pagina": 12,
+      "como": "regex 'CID' em laudo/receita; sem ele, nome da doença na tabela CID-10",
+      "molde": "X##.#",
+      "motivo_agente": "J##.#: Outras doenças pulmonares intersticiais com fibrose",
+      "checagens": [],
+      "veredito": null,
+      "motivo_voto": null,
+      "criado_em": "2026-12-10T00:38:46+00:00"
+    },
+    {
+      "campo": "cpf_autor",
+      "situacao": "revisar",
+      "documento": "documentos_pessoais",
+      "pagina": 43,
+      "como": "regex de CPF com dígito verificador nos documentos da parte",
+      "molde": "###.###.###-##",
+      "motivo_agente": "CPF diferente entre documentos: ###.###.###-##, ###.###.###-##",
+      "checagens": [],
+      "veredito": null,
+      "motivo_voto": null,
+      "criado_em": "2026-12-10T00:38:46+00:00"
+    },
+    {
+      "campo": "crm",
+      "situacao": "revisar",
+      "documento": "laudo",
+      "pagina": 12,
+      "como": "regex de CRM em laudo/receita + nome do médico lido pelo modelo",
+      "molde": "#####",
+      "motivo_agente": "Confirmar nome do médico",
+      "checagens": [
+        "CRM sem o nome do médico"
+      ],
+      "veredito": null,
+      "motivo_voto": null,
+      "criado_em": "2026-12-10T00:38:46+00:00"
+    },
+    {
+      "campo": "data_envio_sei_pge",
+      "situacao": "revisar",
+      "documento": "oficio_pge",
+      "pagina": 31,
+      "como": "primeira data do ofício da PGE",
+      "molde": "##/##/####",
+      "motivo_agente": "Data de envio diferente entre documentos: ##/##/####, ##/##/####",
+      "checagens": [],
+      "veredito": null,
+      "motivo_voto": null,
+      "criado_em": "2026-12-10T00:38:46+00:00"
+    },
+    {
+      "campo": "nome_autor",
+      "situacao": "conferido",
+      "documento": "oficio_pge",
+      "pagina": 30,
+      "como": "modelo lê o nome no melhor documento da parte; confere por busca de texto nos demais",
+      "molde": "XXXXXX XX XXXXX XXXX",
+      "motivo_agente": null,
+      "checagens": [],
+      "veredito": null,
+      "motivo_voto": null,
+      "criado_em": "2026-12-10T00:38:46+00:00"
+    },
+    {
+      "campo": "numero_processo_judicial",
+      "situacao": "conferido",
+      "documento": "oficio_pge",
+      "pagina": 30,
+      "como": "regex do número CNJ nos documentos da parte; vários: memória, tribunal de PE, tipo de documento",
+      "molde": "#######-##.####.#.##.####",
+      "motivo_agente": null,
+      "checagens": [],
+      "veredito": null,
+      "motivo_voto": null,
+      "criado_em": "2026-12-10T00:38:46+00:00"
+    },
+    {
+      "campo": "numero_sei",
+      "situacao": "conferido",
+      "documento": "carimbo_sei",
+      "pagina": 1,
+      "como": "regex do número SEI no carimbo/rodapé",
+      "molde": "##########.######/####-##",
+      "motivo_agente": null,
+      "checagens": [],
+      "veredito": null,
+      "motivo_voto": null,
+      "criado_em": "2026-12-10T00:38:46+00:00"
+    },
+    {
+      "campo": "requerido",
+      "situacao": "conferido",
+      "documento": "decisao_liminar",
+      "pagina": 14,
+      "como": "regex 'em face de' na petição/decisão",
+      "molde": "ESTADO",
+      "motivo_agente": null,
+      "checagens": [],
+      "veredito": null,
+      "motivo_voto": null,
+      "criado_em": "2026-12-10T00:38:46+00:00"
+    },
+    {
+      "campo": "secretaria",
+      "situacao": "revisar",
+      "documento": "laudo",
+      "pagina": 12,
+      "como": "CID e código ATC do remédio na tabela de destino",
+      "molde": "SECTICS (Secretaria de Ciência, Tecnologia, Inovação e do Complexo Econômico-Industrial da Saúde)",
+      "motivo_agente": "Sugestão pelo CID J##.# (outro): confirmar a classificação do medicamento",
+      "checagens": [],
+      "veredito": null,
+      "motivo_voto": null,
+      "criado_em": "2026-12-10T00:38:46+00:00"
+    },
+    {
+      "campo": "soma_valor_despendido",
+      "situacao": "vazio",
+      "documento": null,
+      "pagina": null,
+      "como": "soma por código dos valores dos produtos com data de custeio",
+      "molde": null,
+      "motivo_agente": "Depende de itens que precisam de revisão",
+      "checagens": [],
+      "veredito": null,
+      "motivo_voto": null,
+      "criado_em": "2026-12-10T00:38:46+00:00"
+    },
+    {
+      "campo": "tipo_constricao",
+      "situacao": "conferido",
+      "documento": "sisbajud",
+      "pagina": 20,
+      "como": "regra da casa: SISBAJUD no processo = bloqueio",
+      "molde": "BLOQUEIO",
+      "motivo_agente": null,
+      "checagens": [],
+      "veredito": null,
+      "motivo_voto": null,
+      "criado_em": "2026-12-10T00:38:46+00:00"
+    }
+  ]
+}

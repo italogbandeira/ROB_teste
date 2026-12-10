@@ -94,3 +94,10 @@ def test_ao_concluir_grava_json_de_aprendizado(tmp_path):
     nome, texto = arquivos[0].name, arquivos[0].read_text(encoding="utf-8")
     assert id_[:8] in nome and "1234567890" not in nome + texto and CPF not in texto and CNJ_FORA not in texto
     assert json.loads(texto)["fichas"] and any(f["veredito"] == "certo" for f in json.loads(texto)["fichas"])
+
+
+def test_nome_de_remedio_sem_numero_longo():
+    r = resultado()
+    r.farmaceutico.produtos[0].produto.valor = "Losartana 50 mg cod 7891234567"
+    por = {f["campo"]: f for f in ficha.montar(r.model_dump(mode="json"))}
+    assert por["produto1.produto"]["molde"] == "Losartana 50 mg cod #"
